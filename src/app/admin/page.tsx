@@ -3220,9 +3220,10 @@ export default function AdminPage() {
           const monthEnd = `${dochMonth}-${String(lastDay).padStart(2, "0")}`;
           const FLOOR = "2026-09-01"; // dřív se nic nepočítá
           // Omluvy (ne přesuny) a přesuny zvlášť – ať docházka sedí s kalendářem
-          const cancelSet = new Set(recCancels.filter((c) => !c.moved).map((c) => `${c.recurring_id}|${c.date}`));
+          const cancelSet = new Set(recCancels.filter((c) => !c.moved && !c.billed).map((c) => `${c.recurring_id}|${c.date}`));
+          const lateSet = new Set(recCancels.filter((c) => !c.moved && c.billed).map((c) => `${c.recurring_id}|${c.date}`)); // pozdě omluveno – NENÍ omluva, klient platí
           const movedSet = new Set(recCancels.filter((c) => c.moved).map((c) => `${c.recurring_id}|${c.date}`));
-          type Att = { date: string; time: string; client: string; status: "probehla" | "omluva" | "no_show" | "zruseno" | "planovano" };
+          type Att = { date: string; time: string; client: string; status: "probehla" | "omluva" | "no_show" | "zruseno" | "planovano" | "propadlo" };
           const items: Att[] = [];
           // Pravidelné lekce – CELÝ vybraný měsíc (přesně jako v kalendáři)
           for (const r of recurring) {
@@ -3234,6 +3235,7 @@ export default function AdminPage() {
                 const dk = d.toLocaleDateString("sv-SE");
                 if (dk >= FLOOR) {
                   if (movedSet.has(`${r.id}|${dk}`)) { /* přesunuto jinam – počítá se u nového termínu */ }
+                  else if (lateSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "propadlo" });
                   else if (cancelSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "omluva" });
                   else items.push({ date: dk, time: r.time, client: r.client_name || "—", status: dk <= todayKey ? "probehla" : "planovano" });
                 }
@@ -3259,6 +3261,7 @@ export default function AdminPage() {
             omluva: { label: "omluvil se", cls: "bg-gray-100 text-gray-500" },
             no_show: { label: "nedostavil se", cls: "bg-red-100 text-red-600" },
             zruseno: { label: "zrušeno", cls: "bg-gray-100 text-gray-400" },
+            propadlo: { label: "propadlo (platí)", cls: "bg-amber-100 text-amber-700" },
           };
           const monthItems = items;
           const byClient = new Map<string, Att[]>();
@@ -3444,6 +3447,7 @@ export default function AdminPage() {
                     const plan = list.filter((x) => x.status === "planovano").length;
                     const oml = list.filter((x) => x.status === "omluva").length;
                     const ns = list.filter((x) => x.status === "no_show").length;
+                    const prop = list.filter((x) => x.status === "propadlo").length;
                     const sorted = [...list].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
                     return (
                       <details key={client} className="rounded-xl border border-gray-100">
@@ -3452,6 +3456,7 @@ export default function AdminPage() {
                           <span className="text-xs text-emerald-600 font-semibold">{done}× proběhlo</span>
                           {plan > 0 && <span className="text-xs text-blue-600">· {plan}× naplánováno</span>}
                           {oml > 0 && <span className="text-xs text-gray-400">· {oml}× omluva</span>}
+                          {prop > 0 && <span className="text-xs text-amber-600">· {prop}× propadlo (platí)</span>}
                           {ns > 0 && <span className="text-xs text-red-500">· {ns}× nedorazil</span>}
                         </summary>
                         <div className="divide-y divide-gray-50 border-t border-gray-100">
@@ -3725,6 +3730,7 @@ export default function AdminPage() {
           // Proběhlé pravidelné lekce stálých klientů (posledních ~12 měsíců, mimo včas zrušené).
           // Pozdě omluvené (billed) se NEvyjímají → klient je platí (hodina mu propadá). Včasná zrušení a přesuny ano.
           const cancelSet = new Set(recCancels.filter((c) => !c.billed).map((c) => `${c.recurring_id}|${c.date}`));
+          const lateBilledSet = new Set(recCancels.filter((c) => c.billed && !c.moved).map((c) => `${c.recurring_id}|${c.date}`)); // pozdě omluveno – fakturuje se, na faktuře dovětek „(propadlá)"
           const recLines: Line[] = [];
           {
             const today0 = new Date(); today0.setHours(0, 0, 0, 0);
@@ -3740,7 +3746,10 @@ export default function AdminPage() {
                   if (dk >= since && !cancelSet.has(`${r.id}|${dk}`)) {
                     const svc = r.service_key || "fitness";
                     const client = r.client_name || "Stálý klient";
-                    recLines.push({ date: dk, time: r.time, client, what: svcLabelOf(svc, "Pravidelná lekce"), amount: priceFor(client, svc, dk, r.price_kc ?? 0), kind: "staly", ref: `rec:${r.id}:${dk}`, svc, svcLabel: svcLabelOf(svc, "Pravidelná lekce"), unit: svcUnitOf(svc) });
+                    const baseLabel = svcLabelOf(svc, "Pravidelná lekce");
+                    const late = lateBilledSet.has(`${r.id}|${dk}`);
+                    // „(propadlá)" jen ve viditelném textu faktury; svcLabel (kategorizace/analýzy) zůstává základní.
+                    recLines.push({ date: dk, time: r.time, client, what: late ? `${baseLabel} (propadlá)` : baseLabel, amount: priceFor(client, svc, dk, r.price_kc ?? 0), kind: "staly", ref: `rec:${r.id}:${dk}`, svc, svcLabel: baseLabel, unit: svcUnitOf(svc) });
                   }
                 }
                 d.setDate(d.getDate() + 1);
