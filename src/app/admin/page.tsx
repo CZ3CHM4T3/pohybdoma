@@ -270,7 +270,7 @@ export default function AdminPage() {
   const [exLabel, setExLabel] = useState("");
   const [exAmount, setExAmount] = useState("");
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
-  const [recCancels, setRecCancels] = useState<{ recurring_id: string; date: string; cancelled_by: string | null; moved: boolean }[]>([]);
+  const [recCancels, setRecCancels] = useState<{ recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
   const [newClientName, setNewClientName] = useState("");
@@ -510,8 +510,8 @@ export default function AdminPage() {
     supabase.from("recurring_lessons").select("*").order("weekday").order("time").then(({ data }) => {
       if (data) setRecurring(data as RecurringRow[]);
     });
-    supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved").then(({ data }) => {
-      if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean }[]);
+    supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved, billed").then(({ data }) => {
+      if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]);
     });
     supabase.from("recurring_blocks").select("*").order("weekday").order("start_time").then(({ data }) => {
       if (data) setBlocks(data as BlockRow[]);
@@ -1447,8 +1447,19 @@ export default function AdminPage() {
     const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase.from("recurring_cancellations").insert({ recurring_id: recId, date, cancelled_by: user?.id ?? null });
     if (error) { setError("Zrušení termínu selhalo (spustil jsi recurring.sql?): " + error.message); return; }
-    const { data } = await supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved");
-    if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean }[]);
+    const { data } = await supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved, billed");
+    if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]);
+  }
+  // Pozdě omluvený termín pravidelné lekce: lektor NEmusí přijít, ale klient PLATÍ (hodina propadá, plná cena).
+  async function lateExcuseOccurrence(recId: string, date: string) {
+    setError(null);
+    const { data: { user } } = await supabase.auth.getUser();
+    // Přepíše i případné dřívější (včasné) zrušení na stejném termínu → nově se fakturuje.
+    await supabase.from("recurring_cancellations").delete().eq("recurring_id", recId).eq("date", date);
+    const { error } = await supabase.from("recurring_cancellations").insert({ recurring_id: recId, date, cancelled_by: user?.id ?? null, billed: true });
+    if (error) { setError("Označení pozdě omluveno selhalo (spustil jsi recurring_late_excuse.sql?): " + error.message); return; }
+    const { data } = await supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved, billed");
+    if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]);
   }
   // Obnovit zrušený termín (vrátit lekci) – smaže storno záznam
   async function restoreOccurrence(recId: string, date: string) {
@@ -1463,10 +1474,10 @@ export default function AdminPage() {
     const { error } = await supabase.rpc("admin_move_lesson", { p_recurring: recId, p_orig_date: origDate, p_new_date: newDate, p_new_time: newTime });
     if (error) { setError("Přesun selhal (spustil jsi move_lesson.sql?): " + error.message); return; }
     const [c, l] = await Promise.all([
-      supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved"),
+      supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved, billed"),
       supabase.from("lesson_plans").select("*").order("date").order("time"),
     ]);
-    if (c.data) setRecCancels(c.data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean }[]);
+    if (c.data) setRecCancels(c.data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]);
     if (l.data) setLessons(l.data as LessonRow[]);
   }
   // Zrušení konkrétního výskytu bloku (skupinovka dneska není) → nepočítá se
@@ -2189,14 +2200,14 @@ export default function AdminPage() {
   }
 
   // Zrušené výskyty pravidelných lekcí (ne přesuny) – vidět na kalendáři jako „zrušeno" + nabídnout náhradu
-  const cancelledOccs: { date: string; time: string; name: string; byClient: boolean; recId: string }[] = [];
+  const cancelledOccs: { date: string; time: string; name: string; byClient: boolean; recId: string; lateBilled: boolean }[] = [];
   {
     const recById = new Map(recurring.map((r) => [r.id, r] as const));
     for (const c of recCancels) {
       if (c.moved) continue; // přesun není zrušení
       const r = recById.get(c.recurring_id);
       if (!r) continue;
-      cancelledOccs.push({ date: c.date, time: r.time, name: r.client_name || "Klient", byClient: !!c.cancelled_by && c.cancelled_by !== user?.id, recId: c.recurring_id });
+      cancelledOccs.push({ date: c.date, time: r.time, name: r.client_name || "Klient", byClient: !!c.cancelled_by && c.cancelled_by !== user?.id, recId: c.recurring_id, lateBilled: !!c.billed });
     }
   }
 
@@ -2550,6 +2561,7 @@ export default function AdminPage() {
             onAddRecurring={addRecurringFromCalendar}
             onDeleteLesson={deleteLesson}
             onCancelOccurrence={cancelOccurrence}
+            onLateExcuseOccurrence={lateExcuseOccurrence}
             onMoveOccurrence={adminMoveOccurrence}
             onCancelBlock={cancelBlockOccurrence}
             onRestoreBlock={restoreBlockOccurrence}
@@ -3711,7 +3723,8 @@ export default function AdminPage() {
           // Mimořádné položky (extra k člověku a měsíci)
           const extraLines: Line[] = extras.map((e) => ({ date: `${e.month}-01`, time: "", client: e.client, what: e.label, amount: e.amount_kc, kind: "extra" as const, ref: `extra:${e.id}`, svc: "jine", svcLabel: e.label, unit: "" }));
           // Proběhlé pravidelné lekce stálých klientů (posledních ~12 měsíců, mimo včas zrušené).
-          const cancelSet = new Set(recCancels.map((c) => `${c.recurring_id}|${c.date}`));
+          // Pozdě omluvené (billed) se NEvyjímají → klient je platí (hodina mu propadá). Včasná zrušení a přesuny ano.
+          const cancelSet = new Set(recCancels.filter((c) => !c.billed).map((c) => `${c.recurring_id}|${c.date}`));
           const recLines: Line[] = [];
           {
             const today0 = new Date(); today0.setHours(0, 0, 0, 0);

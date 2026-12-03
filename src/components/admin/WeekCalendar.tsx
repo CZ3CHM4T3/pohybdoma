@@ -33,7 +33,7 @@ function toMin(t: string): number { return parseInt(t.slice(0, 2), 10) * 60 + pa
 
 type Item = {
   id: string; startMin: number; endMin: number; name: string; time: string;
-  color: string; kind: "fitness" | "block" | "rezervace" | "volno" | "zruseno" | "event"; deletable: boolean; recurring: boolean; byClient?: boolean; note?: string; cancelled?: boolean; price?: number | null; lane: number; lanes: number;
+  color: string; kind: "fitness" | "block" | "rezervace" | "volno" | "zruseno" | "event"; deletable: boolean; recurring: boolean; byClient?: boolean; lateBilled?: boolean; note?: string; cancelled?: boolean; price?: number | null; lane: number; lanes: number;
 };
 
 export function WeekCalendar({
@@ -54,6 +54,7 @@ export function WeekCalendar({
   onAddRecurring,
   onDeleteLesson,
   onCancelOccurrence,
+  onLateExcuseOccurrence,
   onMoveOccurrence,
   onCancelBlock,
   onRestoreBlock,
@@ -73,7 +74,7 @@ export function WeekCalendar({
   lessons: LessonRow[];
   blocks: BlockOcc[];
   open?: { date: string; time: string }[];
-  cancelled?: { date: string; time: string; name: string; byClient: boolean; recId?: string }[];
+  cancelled?: { date: string; time: string; name: string; byClient: boolean; recId?: string; lateBilled?: boolean }[];
   notes?: { date: string; time: string; note: string }[];
   blockMembers?: { block_id: string; name: string }[];
   blockAttendance?: { block_id: string; date: string; name: string }[];
@@ -86,6 +87,7 @@ export function WeekCalendar({
   onAddRecurring?: (weekday: number, time: string, clientName: string, note: string, priceKc: number | null, serviceKey?: string | null, since?: string | null) => Promise<void>;
   onDeleteLesson: (id: string) => Promise<void>;
   onCancelOccurrence?: (recId: string, date: string) => Promise<void>;
+  onLateExcuseOccurrence?: (recId: string, date: string) => Promise<void>;
   onMoveOccurrence?: (recId: string, origDate: string, newDate: string, newTime: string) => Promise<void>;
   onCancelBlock?: (blockId: string, date: string) => Promise<void>;
   onRestoreBlock?: (blockId: string, date: string) => Promise<void>;
@@ -191,7 +193,7 @@ export function WeekCalendar({
     for (const cx of cancelled) {
       if (cx.date !== key) continue;
       const s = toMin(cx.time);
-      raw.push({ id: `cx:${cx.recId ?? ""}:${cx.date}`, startMin: s, endMin: s + 60, name: cx.name, time: cx.time, color: "#9ca3af", kind: "zruseno", deletable: false, recurring: false, byClient: cx.byClient });
+      raw.push({ id: `cx:${cx.recId ?? ""}:${cx.date}`, startMin: s, endMin: s + 60, name: cx.name, time: cx.time, color: "#9ca3af", kind: "zruseno", deletable: false, recurring: false, byClient: cx.byClient, lateBilled: cx.lateBilled });
     }
     for (const ev of events) {
       if (ev.date !== key || !ev.time) continue;
@@ -305,15 +307,16 @@ export function WeekCalendar({
                 const height = Math.max(15, ((it.endMin - it.startMin) / 60) * HOUR_PX - 2);
                 const w = 100 / it.lanes;
                 const isCx = it.kind === "zruseno" || it.cancelled;
+                const isLate = !!it.lateBilled;
                 return (
                   <div
                     key={it.id}
-                    title={isCx ? `Zrušeno: ${it.name}` : `${it.time} ${it.name}`}
+                    title={isLate ? `Pozdě omluveno (klient platí): ${it.name}` : isCx ? `Zrušeno: ${it.name}` : `${it.time} ${it.name}`}
                     onClick={(e) => openItemPop(e, d, it)}
-                    className={`absolute rounded px-1 py-0.5 text-[9px] font-semibold overflow-hidden leading-tight cursor-pointer ${isCx ? "border border-dashed border-gray-400 text-gray-600" : "text-white"}`}
-                    style={{ top, height, left: `calc(${it.lane * w}% + 1px)`, width: `calc(${w}% - 2px)`, background: isCx ? "#f3f4f6" : it.color }}
+                    className={`absolute rounded px-1 py-0.5 text-[9px] font-semibold overflow-hidden leading-tight cursor-pointer ${isLate ? "border border-dashed border-amber-400 text-amber-800" : isCx ? "border border-dashed border-gray-400 text-gray-600" : "text-white"}`}
+                    style={{ top, height, left: `calc(${it.lane * w}% + 1px)`, width: `calc(${w}% - 2px)`, background: isLate ? "#fef3c7" : isCx ? "#f3f4f6" : it.color }}
                   >
-                    <span className="block opacity-90">{isCx ? "zrušeno" : it.time}{!isCx && paidRefs?.has(it.id) ? " ✓" : ""}{!isCx && it.price ? ` · ${it.price} Kč` : ""}</span>
+                    <span className="block opacity-90">{isLate ? "pozdě · platí" : isCx ? "zrušeno" : it.time}{!isCx && paidRefs?.has(it.id) ? " ✓" : ""}{!isCx && it.price ? ` · ${it.price} Kč` : ""}</span>
                     <span className={`block truncate ${isCx ? "line-through" : ""}`}>{it.name}</span>
                     {it.note && !isCx && (
                       <span className="block truncate font-normal opacity-95">📝 {it.note}</span>
@@ -506,7 +509,8 @@ export function WeekCalendar({
                 {moveOccId !== pop.item.id ? (
                   <>
                     {onMoveOccurrence && <button type="button" onClick={() => { setMoveOccId(pop.item!.id); setMoveOccDate(""); }} className="w-full rounded-md border border-brand-blue px-2.5 py-1.5 text-left font-semibold text-brand-blue hover:bg-brand-light">Přesunout</button>}
-                    {onCancelOccurrence && <button type="button" onClick={async () => { const p = pop.item!.id.split(":"); await onCancelOccurrence(p[1], p[2]); closePop(); }} className="w-full rounded-md border border-red-200 px-2.5 py-1.5 text-left font-semibold text-red-600 hover:bg-red-50">Zrušit termín</button>}
+                    {onCancelOccurrence && <button type="button" onClick={async () => { const p = pop.item!.id.split(":"); await onCancelOccurrence(p[1], p[2]); closePop(); }} className="w-full rounded-md border border-red-200 px-2.5 py-1.5 text-left font-semibold text-red-600 hover:bg-red-50">Zrušit termín (včas, neplatí)</button>}
+                    {onLateExcuseOccurrence && <button type="button" onClick={async () => { const p = pop.item!.id.split(":"); await onLateExcuseOccurrence(p[1], p[2]); closePop(); }} className="w-full rounded-md border border-amber-300 px-2.5 py-1.5 text-left font-semibold text-amber-700 hover:bg-amber-50" title="Nemusíš přijít, ale klientovi se hodina naúčtuje (propadá).">Pozdě omluvit (klient platí)</button>}
                   </>
                 ) : (
                   <div className="space-y-1.5 rounded-md border border-brand-blue/30 bg-brand-light/40 p-2">
@@ -594,7 +598,7 @@ export function WeekCalendar({
 
             {pop.item && pop.item.kind === "zruseno" && !addMode && (
               <div className="space-y-1.5">
-                <p className="text-[11px] text-gray-400">zrušeno ({pop.item.byClient ? "klient" : "já"})</p>
+                <p className={`text-[11px] ${pop.item.lateBilled ? "font-semibold text-amber-700" : "text-gray-400"}`}>{pop.item.lateBilled ? "pozdě omluveno – klient platí (nemusíš přijít)" : `zrušeno (${pop.item.byClient ? "klient" : "já"})`}</p>
                 {onRestoreOccurrence && pop.item.id.split(":")[1] && (
                   <button type="button" onClick={async () => { const p = pop.item!.id.split(":"); await onRestoreOccurrence(p[1], p[2]); closePop(); }} className="w-full rounded-md border border-emerald-300 px-2.5 py-1.5 text-left font-semibold text-emerald-700 hover:bg-emerald-50">↩ Obnovit lekci (zrušit zrušení)</button>
                 )}
