@@ -33,7 +33,7 @@ function toMin(t: string): number { return parseInt(t.slice(0, 2), 10) * 60 + pa
 
 type Item = {
   id: string; startMin: number; endMin: number; name: string; time: string;
-  color: string; kind: "fitness" | "block" | "rezervace" | "volno" | "zruseno" | "event"; deletable: boolean; recurring: boolean; byClient?: boolean; lateBilled?: boolean; note?: string; cancelled?: boolean; price?: number | null; lane: number; lanes: number;
+  color: string; kind: "fitness" | "block" | "rezervace" | "volno" | "zruseno" | "event"; deletable: boolean; recurring: boolean; byClient?: boolean; lateBilled?: boolean; cancelState?: "cancelled" | "late" | null; note?: string; cancelled?: boolean; price?: number | null; lane: number; lanes: number;
 };
 
 export function WeekCalendar({
@@ -53,6 +53,10 @@ export function WeekCalendar({
   onAddLesson,
   onAddRecurring,
   onDeleteLesson,
+  onCancelLesson,
+  onLateExcuseLesson,
+  onRestoreLesson,
+  onMoveLesson,
   onCancelOccurrence,
   onLateExcuseOccurrence,
   onMoveOccurrence,
@@ -86,6 +90,10 @@ export function WeekCalendar({
   onAddLesson: (date: string, time: string, clientName: string, note: string, priceKc: number | null, serviceKey?: string | null) => Promise<void | boolean>;
   onAddRecurring?: (weekday: number, time: string, clientName: string, note: string, priceKc: number | null, serviceKey?: string | null, since?: string | null) => Promise<void>;
   onDeleteLesson: (id: string) => Promise<void>;
+  onCancelLesson?: (id: string) => Promise<void>;
+  onLateExcuseLesson?: (id: string) => Promise<void>;
+  onRestoreLesson?: (id: string) => Promise<void>;
+  onMoveLesson?: (id: string, newDate: string, newTime: string) => Promise<void>;
   onCancelOccurrence?: (recId: string, date: string) => Promise<void>;
   onLateExcuseOccurrence?: (recId: string, date: string) => Promise<void>;
   onMoveOccurrence?: (recId: string, origDate: string, newDate: string, newTime: string) => Promise<void>;
@@ -171,7 +179,7 @@ export function WeekCalendar({
       if (l.date !== key) continue;
       const s = toMin(l.time);
       const price = priceAt ? priceAt(l.client_name || "", l.service_key || "fitness", l.date, l.price_kc ?? 0) : (l.price_kc ?? null);
-      raw.push({ id: l.id, startMin: s, endMin: s + 60, name: l.client_name || "Lekce", time: l.time, color: catColors.fitness, kind: "fitness", deletable: !l.recurring, recurring: !!l.recurring, price });
+      raw.push({ id: l.id, startMin: s, endMin: s + 60, name: l.client_name || "Lekce", time: l.time, color: catColors.fitness, kind: "fitness", deletable: !l.recurring, recurring: !!l.recurring, price, note: l.note ?? undefined, cancelState: (l.cancel_state as "cancelled" | "late" | null) ?? null });
     }
     for (const b of blocks) {
       if (b.date !== key) continue;
@@ -306,8 +314,8 @@ export function WeekCalendar({
                 const top = ((it.startMin - START_H * 60) / 60) * HOUR_PX;
                 const height = Math.max(15, ((it.endMin - it.startMin) / 60) * HOUR_PX - 2);
                 const w = 100 / it.lanes;
-                const isCx = it.kind === "zruseno" || it.cancelled;
-                const isLate = !!it.lateBilled;
+                const isLate = !!it.lateBilled || it.cancelState === "late";
+                const isCx = it.kind === "zruseno" || it.cancelled || !!it.cancelState;
                 return (
                   <div
                     key={it.id}
@@ -527,7 +535,35 @@ export function WeekCalendar({
             )}
 
             {pop.item && !pop.item.recurring && pop.item.deletable && (
-              <button type="button" onClick={async () => { await onDeleteLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-red-200 px-2.5 py-1.5 text-left font-semibold text-red-600 hover:bg-red-50">Smazat lekci</button>
+              <div className="space-y-1.5">
+                {pop.item.cancelState ? (
+                  <>
+                    <p className={`text-[11px] ${pop.item.cancelState === "late" ? "font-semibold text-amber-700" : "text-gray-400"}`}>
+                      {pop.item.cancelState === "late" ? "pozdě omluveno – klient platí (nemusíš přijít)" : "zrušeno včas (neplatí se) – zrušil jsi ty"}
+                    </p>
+                    {onRestoreLesson && <button type="button" onClick={async () => { await onRestoreLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-emerald-300 px-2.5 py-1.5 text-left font-semibold text-emerald-700 hover:bg-emerald-50">↩ Obnovit lekci</button>}
+                    <button type="button" onClick={async () => { await onDeleteLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-red-200 px-2.5 py-1.5 text-left font-semibold text-red-600 hover:bg-red-50">Smazat lekci</button>
+                  </>
+                ) : moveOccId !== pop.item.id ? (
+                  <>
+                    {pop.item.note && <p className="text-[11px] text-gray-400">{pop.item.note}</p>}
+                    {onMoveLesson && <button type="button" onClick={() => { setMoveOccId(pop.item!.id); setMoveOccDate(""); setMoveOccTime(pop.item!.time); }} className="w-full rounded-md border border-brand-blue px-2.5 py-1.5 text-left font-semibold text-brand-blue hover:bg-brand-light">Přesunout</button>}
+                    {onCancelLesson && <button type="button" onClick={async () => { await onCancelLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-red-200 px-2.5 py-1.5 text-left font-semibold text-red-600 hover:bg-red-50">Zrušit termín (včas, neplatí)</button>}
+                    {onLateExcuseLesson && <button type="button" onClick={async () => { await onLateExcuseLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-amber-300 px-2.5 py-1.5 text-left font-semibold text-amber-700 hover:bg-amber-50" title="Nemusíš přijít, ale klientovi se hodina naúčtuje (propadá).">Pozdě omluvit (klient platí)</button>}
+                    <button type="button" onClick={async () => { await onDeleteLesson(pop.item!.id); closePop(); }} className="w-full rounded-md border border-gray-200 px-2.5 py-1.5 text-left font-semibold text-gray-500 hover:bg-gray-50">Smazat lekci</button>
+                  </>
+                ) : (
+                  <div className="space-y-1.5 rounded-md border border-brand-blue/30 bg-brand-light/40 p-2">
+                    <p className="font-semibold text-brand-dark">Přesunout kam?</p>
+                    <input type="date" value={moveOccDate} onChange={(e) => setMoveOccDate(e.target.value)} className="w-full rounded-md border border-gray-200 px-2 py-1.5" />
+                    <input type="time" value={moveOccTime} onChange={(e) => setMoveOccTime(e.target.value)} className="w-full rounded-md border border-gray-200 px-2 py-1.5" />
+                    <div className="flex gap-1.5">
+                      <button type="button" disabled={!moveOccDate || !moveOccTime} onClick={async () => { await onMoveLesson!(pop.item!.id, moveOccDate, moveOccTime); closePop(); }} className="flex-1 rounded-md bg-brand-blue px-2.5 py-1.5 font-semibold text-white disabled:opacity-40">Přesunout</button>
+                      <button type="button" onClick={() => setMoveOccId(null)} className="rounded-md border border-gray-200 px-2.5 py-1.5 text-gray-500">Zpět</button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {pop.item && pop.item.kind === "block" && !addMode && (() => {

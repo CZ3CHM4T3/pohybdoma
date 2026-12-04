@@ -166,6 +166,8 @@ type LessonRow = {
   service_key?: string | null;
   recurring?: boolean;
   block?: boolean; // pravidelný blok (MS GEM, kroužek…) – jen blokuje kalendář, nefakturuje se
+  cancel_state?: string | null; // null=aktivní, 'cancelled'=zrušeno včas (neplatí), 'late'=pozdě omluveno (platí)
+  cancelled_by?: string | null; // kdo zrušil (porovnáním s adminem „já" vs „klient")
 };
 type RecurringRow = {
   id: string;
@@ -814,6 +816,26 @@ export default function AdminPage() {
     const { error } = await supabase.from("lesson_plans").delete().eq("id", id);
     if (error) { setError("Smazání lekce selhalo: " + error.message); return; }
     setLessons((prev) => prev.filter((x) => x.id !== id));
+  }
+  // Zrušit jednorázovou/přesunutou lekci – označí (nemaže), ať je dohledatelné kdo/kdy.
+  //   včas = NEplatí se (cancel_state 'cancelled'), pozdě = PLATÍ (propadlá, 'late').
+  async function setLessonCancelState(id: string, state: "cancelled" | "late" | null) {
+    setError(null);
+    const { data: { user } } = await supabase.auth.getUser();
+    const patch = { cancel_state: state, cancelled_by: state ? (user?.id ?? null) : null };
+    const { error } = await supabase.from("lesson_plans").update(patch).eq("id", id);
+    if (error) { setError("Změna stavu lekce selhala (spustil jsi lesson_cancel_state.sql?): " + error.message); return; }
+    setLessons((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  }
+  const cancelLesson = (id: string) => setLessonCancelState(id, "cancelled");
+  const lateExcuseLesson = (id: string) => setLessonCancelState(id, "late");
+  const restoreLesson = (id: string) => setLessonCancelState(id, null);
+  // Přesun jednorázové/přesunuté lekce lektorem – jen přepíše datum a čas (admin má volnou ruku).
+  async function moveLesson(id: string, newDate: string, newTime: string) {
+    setError(null);
+    const { error } = await supabase.from("lesson_plans").update({ date: newDate, time: newTime }).eq("id", id);
+    if (error) { setError("Přesun lekce selhal: " + error.message); return; }
+    setLessons((prev) => prev.map((x) => (x.id === id ? { ...x, date: newDate, time: newTime } : x)));
   }
 
   // ── Kartotéka klientů ──
@@ -2222,7 +2244,7 @@ export default function AdminPage() {
   const HOURS_COUNT_FROM = "2026-09-01"; // odtrénované hodiny počítáme až od září
   function trainedHours(fromKey: string, toKey: string): number {
     const from = fromKey < HOURS_COUNT_FROM ? HOURS_COUNT_FROM : fromKey;
-    let h = allLessons.filter((l) => l.date >= from && l.date <= toKey && l.date <= hoursTodayKey).length;
+    let h = allLessons.filter((l) => l.date >= from && l.date <= toKey && l.date <= hoursTodayKey && !l.cancel_state).length;
     h += bookings.filter((b) => (b.status === "completed" || b.status === "no_show") && b.date >= from && b.date <= toKey).length;
     return h;
   }
@@ -2560,6 +2582,10 @@ export default function AdminPage() {
             onAddLesson={addLesson}
             onAddRecurring={addRecurringFromCalendar}
             onDeleteLesson={deleteLesson}
+            onCancelLesson={cancelLesson}
+            onLateExcuseLesson={lateExcuseLesson}
+            onRestoreLesson={restoreLesson}
+            onMoveLesson={moveLesson}
             onCancelOccurrence={cancelOccurrence}
             onLateExcuseOccurrence={lateExcuseOccurrence}
             onMoveOccurrence={adminMoveOccurrence}
@@ -3246,7 +3272,8 @@ export default function AdminPage() {
           // Jednorázové lekce ve vybraném měsíci
           for (const l of lessons) {
             if (l.date >= monthStart && l.date <= monthEnd && l.date >= FLOOR) {
-              items.push({ date: l.date, time: l.time, client: l.client_name || "—", status: l.date <= todayKey ? "probehla" : "planovano" });
+              const status: Att["status"] = l.cancel_state === "cancelled" ? "omluva" : l.cancel_state === "late" ? "propadlo" : (l.date <= todayKey ? "probehla" : "planovano");
+              items.push({ date: l.date, time: l.time, client: l.client_name || "—", status });
             }
           }
           // Rezervace z webu ve vybraném měsíci
@@ -3828,12 +3855,15 @@ export default function AdminPage() {
             // Fakturuje se, co proběhlo, nebo pozdní storno (poplatek). Čekající/zrušené se nepočítají.
             ...bookings.filter((b) => b.status === "completed" || b.status === "no_show")
               .map((b) => ({ date: b.date, time: b.time, client: b.contact_name || "—", what: b.status === "no_show" ? `${b.service_name} (storno)` : b.service_name, amount: b.price_kc || 0, kind: "web" as const, ref: b.id, svc: "fitness", svcLabel: b.service_name || "Lekce", unit: "lekce" })),
-            ...lessons.map((l) => {
+            // Zrušené včas (cancel_state 'cancelled') se NEfakturují; pozdě omluvené ('late') ANO (propadlá).
+            ...lessons.filter((l) => l.cancel_state !== "cancelled").map((l) => {
               const svc = l.service_key || "fitness";
               const client = l.client_name || "—";
               // Ručně zadaná cena u lekce má přednost (jednorázová/náhradní lekce). Prázdná = ceník/sleva.
               const amount = l.price_kc != null ? l.price_kc : priceFor(client, svc, l.date, 0);
-              return { date: l.date, time: l.time, client, what: svcLabelOf(svc, l.note || "Lekce"), amount, kind: "lekce" as const, ref: l.id, svc, svcLabel: svcLabelOf(svc, l.note || "Lekce"), unit: svcUnitOf(svc) };
+              const baseLabel = svcLabelOf(svc, l.note || "Lekce");
+              const late = l.cancel_state === "late";
+              return { date: l.date, time: l.time, client, what: late ? `${baseLabel} (propadlá)` : baseLabel, amount, kind: "lekce" as const, ref: l.id, svc, svcLabel: baseLabel, unit: svcUnitOf(svc) };
             }),
             ...recLines,
             ...blockLines,

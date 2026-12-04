@@ -39,6 +39,8 @@ export type LessonRow = {
   service_key?: string | null;
   recurring?: boolean; // true = odvozený výskyt stálého klienta (nemazat jednotlivě)
   block?: boolean; // true = pravidelný blok (MS GEM, kroužek…)
+  cancel_state?: string | null; // null=aktivní, 'cancelled'=zrušeno včas (neplatí), 'late'=pozdě omluveno (platí)
+  cancelled_by?: string | null;
 };
 
 function startOfDay(d: Date): Date {
