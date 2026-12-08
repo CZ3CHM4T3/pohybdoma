@@ -944,6 +944,8 @@ export default function AdminPage() {
       weekday: Number(recWeekday),
       time: recTime,
       price_kc: Number.isFinite(priceKc as number) ? priceKc : null,
+      // Pravidelná lekce platí až OD dne přidání (ne zpětně do minulosti). Dřívější termíny lze doladit v úpravě („od").
+      since: new Date().toLocaleDateString("sv-SE"),
     });
     if (error) { setError("Uložení selhalo (spustil jsi recurring.sql?): " + error.message); return; }
     // Klienta necháme vybraného, ať můžeš rovnou přidat další hodinu v týdnu (jiný den/čas).
@@ -2113,6 +2115,7 @@ export default function AdminPage() {
       const key = d.toLocaleDateString("sv-SE"); // YYYY-MM-DD lokálně
       for (const r of recurring) {
         if (!r.active || r.weekday !== wd) continue;
+        if (r.since && key < r.since) continue; // lekce platí až od „since" – žádné fantomy v minulosti
         if (recCancelSet.has(`${r.id}|${key}`)) continue;
         recurringLessonRows.push({
           id: `rec:${r.id}:${key}`,
@@ -3254,12 +3257,14 @@ export default function AdminPage() {
           // Pravidelné lekce – CELÝ vybraný měsíc (přesně jako v kalendáři)
           for (const r of recurring) {
             if (!r.active) continue;
+            // Lekce platí až od „since" klienta (ne zpětně); nejdřív ale od globálního FLOORu.
+            const rStart = (r.since && r.since > FLOOR) ? r.since : FLOOR;
             const d = new Date(dmY, dmM - 1, 1); d.setHours(0, 0, 0, 0);
             const end = new Date(dmY, dmM - 1, lastDay); end.setHours(0, 0, 0, 0);
             while (d <= end) {
               if (d.getDay() === r.weekday) {
                 const dk = d.toLocaleDateString("sv-SE");
-                if (dk >= FLOOR) {
+                if (dk >= rStart) {
                   if (movedSet.has(`${r.id}|${dk}`)) { /* přesunuto jinam – počítá se u nového termínu */ }
                   else if (lateSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "propadlo" });
                   else if (cancelSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "omluva" });
