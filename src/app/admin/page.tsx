@@ -1429,15 +1429,29 @@ export default function AdminPage() {
   async function sendAllInvoices(month: string) {
     if (invBusy) return;
     setError(null); setInvBusy(true);
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     try {
       const todo = invoices.filter((i) => i.month === month && i.status === "issued" && i.email);
       const noMail = invoices.filter((i) => i.month === month && i.status === "issued" && !i.email);
+      if (todo.length === 0 && noMail.length === 0) { setError("Žádné faktury k odeslání."); return; }
       let ok = 0;
-      for (const inv of todo) { if (await sendInvoice(inv)) ok++; }
-      if (ok || noMail.length) {
-        const msg = `Odesláno ${ok} faktur.` + (noMail.length ? ` Bez e-mailu (neodesláno): ${noMail.map((i) => i.payer_name).join(", ")}.` : "");
-        setError(msg);
+      const failed: string[] = [];
+      for (let idx = 0; idx < todo.length; idx++) {
+        const inv = todo[idx];
+        setError(`Odesílám ${idx + 1}/${todo.length}…`);
+        // Až 3 pokusy – vyřeší dočasný rate-limit poskytovatele i pomalé generování PDF přílohy.
+        let sent = false;
+        for (let attempt = 1; attempt <= 3 && !sent; attempt++) {
+          sent = await sendInvoice(inv);
+          if (!sent && attempt < 3) await sleep(1200);
+        }
+        if (sent) ok++; else failed.push(`#${inv.number} ${inv.payer_name}`);
+        if (idx < todo.length - 1) await sleep(1000); // prodleva mezi fakturami (proti rate-limitu)
       }
+      let msg = `Hotovo – odesláno ${ok} z ${todo.length} faktur.`;
+      if (failed.length) msg += `  ⚠️ NEODESLÁNO: ${failed.join(", ")} — zkus u nich „Poslat znovu".`;
+      if (noMail.length) msg += `  Bez e-mailu (přeskočeno): ${noMail.map((i) => i.payer_name).join(", ")}.`;
+      setError(msg);
     } finally { setInvBusy(false); }
   }
   // Přepnutí „zaplaceno" na faktuře
