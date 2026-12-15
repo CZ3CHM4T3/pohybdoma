@@ -4043,11 +4043,20 @@ export default function AdminPage() {
           // Agregace položek faktury po službách a OSOBÁCH: „služba (Anička) — Nx á cena".
           //  U rodin se u položky ukáže, čí lekce to je (osoba ≠ plátce).
           const aggregateInvoiceLines = (lines: Line[], payer: string): { date: string; what: string; amount: number }[] => {
-            const map = new Map<string, { person: string; label: string; count: number; unitAmt: number; total: number }>();
+            // Data lekcí do jednoho čitelného řetězce: stejný měsíc → „3., 10., 17., 24. 12."; jinak „3. 12., 2. 1."
+            const fmtDatesCompact = (ds: string[]): string => {
+              const parts = ds.filter(Boolean).sort().map((s) => { const [, m, d] = s.split("-"); return { d: Number(d), m: Number(m) }; });
+              if (parts.length === 0) return "";
+              const sameMonth = parts.every((p) => p.m === parts[0].m);
+              return sameMonth
+                ? parts.map((p) => `${p.d}.`).join(", ") + ` ${parts[0].m}.`
+                : parts.map((p) => `${p.d}. ${p.m}.`).join(", ");
+            };
+            const map = new Map<string, { person: string; label: string; count: number; unitAmt: number; total: number; dates: string[] }>();
             for (const l of lines) {
               const key = `${l.client}|${l.svcLabel}|${l.amount}`;
-              const g = map.get(key) || { person: l.client, label: l.svcLabel, count: 0, unitAmt: l.amount, total: 0 };
-              g.count += 1; g.total += l.amount;
+              const g = map.get(key) || { person: l.client, label: l.svcLabel, count: 0, unitAmt: l.amount, total: 0, dates: [] as string[] };
+              g.count += 1; g.total += l.amount; if (l.date) g.dates.push(l.date);
               map.set(key, g);
             }
             return [...map.values()]
@@ -4059,10 +4068,13 @@ export default function AdminPage() {
               })
               .map((g) => {
                 const who = g.person && g.person !== payer ? ` (${g.person})` : "";
-                const what = g.count > 1
-                  ? `${g.label}${who} — ${g.count}× á ${g.unitAmt.toLocaleString("cs-CZ")} Kč`
-                  : `${g.label}${who}`;
-                return { date: "", what, amount: g.total };
+                if (g.count > 1) {
+                  const ds = fmtDatesCompact(g.dates);
+                  const what = `${g.label}${who} — ${g.count}× á ${g.unitAmt.toLocaleString("cs-CZ")} Kč${ds ? ` (${ds})` : ""}`;
+                  return { date: "", what, amount: g.total };
+                }
+                // Jedna lekce → datum rovnou do sloupce „Datum".
+                return { date: g.dates[0] || "", what: `${g.label}${who}`, amount: g.total };
               });
           };
           // Úvodní věta: seznam služeb, které klient v měsíci opravdu měl (podle ceníku intro_term).
