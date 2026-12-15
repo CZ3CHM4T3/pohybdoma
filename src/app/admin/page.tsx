@@ -4936,10 +4936,23 @@ export default function AdminPage() {
                             </div>
 
                             {!inv && (
-                              <label className="mt-3 inline-flex items-center gap-1.5 text-xs text-gray-500">
-                                <input type="checkbox" checked={skipped} onChange={(e) => toggleSkip(invMonth, g.payer, e.target.checked)} />
-                                tento měsíc nefakturovat (nebyl / vyřadit z hromadného odeslání)
-                              </label>
+                              <div className="mt-3 flex flex-wrap items-center gap-3">
+                                {!isFixed && g.total > 0 && !skipped && (
+                                  <button
+                                    type="button"
+                                    disabled={invBusy}
+                                    onClick={() => { if (confirm(`Vygenerovat fakturu jen pro ${g.payer} (${g.total.toLocaleString("cs-CZ")} Kč)?\nDostane další číslo v řadě. Nic se zatím neposílá.`)) generateInvoices(invMonth, [g]); }}
+                                    title="Vystaví fakturu jen tomuto plátci – ostatních se to nedotkne."
+                                    className="rounded-md bg-brand-dark px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
+                                  >
+                                    {invBusy ? "Pracuji…" : "Vygenerovat jen tuto"}
+                                  </button>
+                                )}
+                                <label className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                                  <input type="checkbox" checked={skipped} onChange={(e) => toggleSkip(invMonth, g.payer, e.target.checked)} />
+                                  tento měsíc nefakturovat (nebyl / vyřadit z hromadného odeslání)
+                                </label>
+                              </div>
                             )}
                             {inv && (inv.status === "storno" ? (
                               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
