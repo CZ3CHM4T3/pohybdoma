@@ -181,6 +181,7 @@ type RecurringRow = {
   since?: string | null;
   until?: string | null;
 };
+type RecurringBreak = { id: string; start_date: string; end_date: string; label: string | null };
 type ServiceCatalog = { key: string; label: string; unit: string; intro_term: string | null; price: number; bill_mode: string; active: boolean; position: number };
 type ClientPrice = { client_name: string; service_key: string; price: number };
 type PriceChange = { service_key: string; from_date: string; price: number };
@@ -273,6 +274,12 @@ export default function AdminPage() {
   const [exLabel, setExLabel] = useState("");
   const [exAmount, setExAmount] = useState("");
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
+  const [breaks, setBreaks] = useState<RecurringBreak[]>([]);
+  const [brkFrom, setBrkFrom] = useState("");
+  const [brkTo, setBrkTo] = useState("");
+  const [brkLabel, setBrkLabel] = useState("");
+  // Volno/zavřeno: je daný den v některém rozsahu volna? (vypne pravidelné lekce)
+  const isBreakDay = (dk: string) => breaks.some((b) => dk >= b.start_date && dk <= b.end_date);
   const [recCancels, setRecCancels] = useState<{ recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
@@ -516,6 +523,10 @@ export default function AdminPage() {
     });
     supabase.from("recurring_cancellations").select("recurring_id, date, cancelled_by, moved, billed").then(({ data }) => {
       if (data) setRecCancels(data as { recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]);
+    });
+    // Volno / zavřeno (prázdniny) – vypne pravidelné lekce v rozsahu.
+    supabase.from("recurring_breaks").select("*").order("start_date").then(({ data }) => {
+      if (data) setBreaks(data as RecurringBreak[]);
     });
     supabase.from("recurring_blocks").select("*").order("weekday").order("start_time").then(({ data }) => {
       if (data) setBlocks(data as BlockRow[]);
@@ -967,6 +978,21 @@ export default function AdminPage() {
     if (error) { setError("Úprava lekce selhala: " + error.message); return; }
     const { data } = await supabase.from("recurring_lessons").select("*").order("weekday").order("time");
     if (data) setRecurring(data as RecurringRow[]);
+  }
+  // ── Volno / zavřeno (prázdniny) ──
+  async function addBreak() {
+    const a = brkFrom, b = brkTo || brkFrom;
+    if (!a) { setError("Vyplň datum od."); return; }
+    const start = a <= b ? a : b, end = a <= b ? b : a; // pořadí ošetříme za tebe
+    const { data, error } = await supabase.from("recurring_breaks").insert({ start_date: start, end_date: end, label: brkLabel.trim() || null }).select("*").single();
+    if (error) { setError("Přidání volna selhalo (spustil jsi recurring_breaks.sql?): " + error.message); return; }
+    if (data) setBreaks((prev) => [...prev, data as RecurringBreak].sort((x, y) => x.start_date.localeCompare(y.start_date)));
+    setBrkFrom(""); setBrkTo(""); setBrkLabel("");
+  }
+  async function deleteBreak(id: string) {
+    const { error } = await supabase.from("recurring_breaks").delete().eq("id", id);
+    if (error) { setError("Smazání volna selhalo: " + error.message); return; }
+    setBreaks((prev) => prev.filter((b) => b.id !== id));
   }
   // Zaplaceno – přepnutí úhrady u konkrétní položky (ref)
   async function togglePaid(ref: string, paid: boolean) {
@@ -2133,6 +2159,7 @@ export default function AdminPage() {
         if (!r.active || r.weekday !== wd) continue;
         if (r.since && key < r.since) continue; // lekce platí až od „since" – žádné fantomy v minulosti
         if (r.until && key > r.until) continue; // po „until" (do kdy) už se lekce negeneruje
+        if (isBreakDay(key)) continue; // volno/zavřeno – pravidelné lekce se nekonají
         if (recCancelSet.has(`${r.id}|${key}`)) continue;
         recurringLessonRows.push({
           id: `rec:${r.id}:${key}`,
@@ -2629,6 +2656,44 @@ export default function AdminPage() {
             ))}
           </div>
         </div>
+
+        {/* ── Volno / zavřeno (prázdniny) – vypne pravidelné lekce v rozsahu (platí na všechny) ── */}
+        <section className="card p-5 mb-6 border border-amber-200 bg-amber-50/40">
+          <h3 className="text-sm font-semibold text-brand-dark mb-1">🌴 Volno / zavřeno</h3>
+          <p className="text-xs text-gray-500 mb-3">
+            Ve vybraných dnech se <strong>pravidelné lekce negenerují ani neúčtují</strong> (platí na všechny klienty). Když přesto někomu dáš hodinu, přidej ji na ten den jako <strong>jednorázovou</strong> – ta zůstane. Po koncovém dni se vše samo zase rozjede. <span className="text-gray-400">(Spusť recurring_breaks.sql.)</span>
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-40">
+              <label className="block text-[11px] text-gray-500 mb-0.5">Od</label>
+              <DatePicker value={brkFrom} onChange={setBrkFrom} placeholder="od" />
+            </div>
+            <div className="w-40">
+              <label className="block text-[11px] text-gray-500 mb-0.5">Do (včetně)</label>
+              <DatePicker value={brkTo} onChange={setBrkTo} placeholder="stejné jako od" />
+            </div>
+            <div className="flex-1 min-w-[140px]">
+              <label className="block text-[11px] text-gray-500 mb-0.5">Název (nepovinné)</label>
+              <input value={brkLabel} onChange={(e) => setBrkLabel(e.target.value)} placeholder="např. Vánoce" className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm" />
+            </div>
+            <button type="button" onClick={addBreak} disabled={!brkFrom} className="rounded-md bg-brand-dark px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40">
+              Přidat volno
+            </button>
+          </div>
+          {breaks.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1.5">
+              {breaks.map((b) => (
+                <div key={b.id} className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-white px-3 py-1.5 text-sm">
+                  <span className="text-brand-dark">
+                    <span className="font-semibold">{fmtCzDate(b.start_date)} – {fmtCzDate(b.end_date)}</span>
+                    {b.label && <span className="text-gray-500"> · {b.label}</span>}
+                  </span>
+                  <button type="button" onClick={() => deleteBreak(b.id)} className="text-xs font-semibold text-red-500 hover:text-red-700">Smazat</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {klientTab === "individ" && (
         <section className="card p-6 mb-8">
@@ -3286,7 +3351,7 @@ export default function AdminPage() {
             while (d <= end) {
               if (d.getDay() === r.weekday) {
                 const dk = d.toLocaleDateString("sv-SE");
-                if (dk >= rStart && (!r.until || dk <= r.until)) {
+                if (dk >= rStart && (!r.until || dk <= r.until) && !isBreakDay(dk)) {
                   if (movedSet.has(`${r.id}|${dk}`)) { /* přesunuto jinam – počítá se u nového termínu */ }
                   else if (lateSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "propadlo" });
                   else if (cancelSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "omluva" });
@@ -3797,7 +3862,7 @@ export default function AdminPage() {
               while (d <= today0) {
                 if (d.getDay() === r.weekday) {
                   const dk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-                  if (dk >= since && (!r.until || dk <= r.until) && !cancelSet.has(`${r.id}|${dk}`)) {
+                  if (dk >= since && (!r.until || dk <= r.until) && !isBreakDay(dk) && !cancelSet.has(`${r.id}|${dk}`)) {
                     const svc = r.service_key || "fitness";
                     const client = r.client_name || "Stálý klient";
                     const baseLabel = svcLabelOf(svc, "Pravidelná lekce");
