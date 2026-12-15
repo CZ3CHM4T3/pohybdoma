@@ -179,6 +179,7 @@ type RecurringRow = {
   active: boolean;
   service_key?: string | null;
   since?: string | null;
+  until?: string | null;
 };
 type ServiceCatalog = { key: string; label: string; unit: string; intro_term: string | null; price: number; bill_mode: string; active: boolean; position: number };
 type ClientPrice = { client_name: string; service_key: string; price: number };
@@ -283,6 +284,7 @@ export default function AdminPage() {
   const [edPrice, setEdPrice] = useState("1000");
   const [edClient, setEdClient] = useState("");
   const [edSince, setEdSince] = useState("");
+  const [edUntil, setEdUntil] = useState("");
   const [recClient, setRecClient] = useState("");
   const [recWeekday, setRecWeekday] = useState("1");
   const [recTime, setRecTime] = useState("15:00");
@@ -959,7 +961,7 @@ export default function AdminPage() {
     setRecurring((prev) => prev.filter((x) => x.id !== id));
   }
   // Úprava pravidelné lekce (den / čas / cena / klient)
-  async function updateRecurring(id: string, patch: { client_name?: string; weekday?: number; time?: string; price_kc?: number | null; since?: string | null }) {
+  async function updateRecurring(id: string, patch: { client_name?: string; weekday?: number; time?: string; price_kc?: number | null; since?: string | null; until?: string | null }) {
     setError(null);
     const { error } = await supabase.from("recurring_lessons").update(patch).eq("id", id);
     if (error) { setError("Úprava lekce selhala: " + error.message); return; }
@@ -2130,6 +2132,7 @@ export default function AdminPage() {
       for (const r of recurring) {
         if (!r.active || r.weekday !== wd) continue;
         if (r.since && key < r.since) continue; // lekce platí až od „since" – žádné fantomy v minulosti
+        if (r.until && key > r.until) continue; // po „until" (do kdy) už se lekce negeneruje
         if (recCancelSet.has(`${r.id}|${key}`)) continue;
         recurringLessonRows.push({
           id: `rec:${r.id}:${key}`,
@@ -2686,9 +2689,10 @@ export default function AdminPage() {
                       {" "}v {r.time} · <span className="font-medium">{r.client_name}</span>
                       {r.price_kc != null && <span className="text-gray-500"> · {r.price_kc} Kč</span>}
                       {r.since && <span className="text-gray-400"> · od {new Date(r.since + "T00:00:00").toLocaleDateString("cs-CZ", { day: "numeric", month: "numeric", year: "numeric" })}</span>}
+                      {r.until && <span className="text-gray-400"> · do {new Date(r.until + "T00:00:00").toLocaleDateString("cs-CZ", { day: "numeric", month: "numeric", year: "numeric" })}</span>}
                     </span>
                     <span className="flex shrink-0 items-center gap-3">
-                      <button type="button" onClick={() => { setEditRecId(editRecId === r.id ? null : r.id); setEdClient(r.client_name); setEdWeekday(String(r.weekday)); setEdTime(r.time); setEdPrice(r.price_kc != null ? String(r.price_kc) : ""); setEdSince(r.since ?? ""); }} className="text-xs font-semibold text-brand-blue hover:text-brand-dark">
+                      <button type="button" onClick={() => { setEditRecId(editRecId === r.id ? null : r.id); setEdClient(r.client_name); setEdWeekday(String(r.weekday)); setEdTime(r.time); setEdPrice(r.price_kc != null ? String(r.price_kc) : ""); setEdSince(r.since ?? ""); setEdUntil(r.until ?? ""); }} className="text-xs font-semibold text-brand-blue hover:text-brand-dark">
                         {editRecId === r.id ? "Zavřít" : "Upravit"}
                       </button>
                       <button type="button" onClick={() => deleteRecurring(r.id)} className="text-xs font-semibold text-red-500 hover:text-red-700">
@@ -2723,7 +2727,11 @@ export default function AdminPage() {
                         <label className="block text-[11px] text-gray-500 mb-0.5">Účtovat od</label>
                         <DatePicker value={edSince} onChange={setEdSince} placeholder="od začátku" />
                       </div>
-                      <button type="button" onClick={async () => { const p = edPrice.trim() === "" ? null : Number(edPrice); await updateRecurring(r.id, { client_name: edClient.trim() || r.client_name, weekday: Number(edWeekday), time: edTime, price_kc: Number.isFinite(p as number) ? p : null, since: edSince || null }); setEditRecId(null); }} className="rounded-md bg-brand-dark px-3 py-2 text-sm font-semibold text-white hover:opacity-90">
+                      <div className="w-36">
+                        <label className="block text-[11px] text-gray-500 mb-0.5">Do kdy</label>
+                        <DatePicker value={edUntil} onChange={setEdUntil} placeholder="bez konce" />
+                      </div>
+                      <button type="button" onClick={async () => { const p = edPrice.trim() === "" ? null : Number(edPrice); await updateRecurring(r.id, { client_name: edClient.trim() || r.client_name, weekday: Number(edWeekday), time: edTime, price_kc: Number.isFinite(p as number) ? p : null, since: edSince || null, until: edUntil || null }); setEditRecId(null); }} className="rounded-md bg-brand-dark px-3 py-2 text-sm font-semibold text-white hover:opacity-90">
                         Uložit
                       </button>
                     </div>
@@ -3278,7 +3286,7 @@ export default function AdminPage() {
             while (d <= end) {
               if (d.getDay() === r.weekday) {
                 const dk = d.toLocaleDateString("sv-SE");
-                if (dk >= rStart) {
+                if (dk >= rStart && (!r.until || dk <= r.until)) {
                   if (movedSet.has(`${r.id}|${dk}`)) { /* přesunuto jinam – počítá se u nového termínu */ }
                   else if (lateSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "propadlo" });
                   else if (cancelSet.has(`${r.id}|${dk}`)) items.push({ date: dk, time: r.time, client: r.client_name || "—", status: "omluva" });
@@ -3789,7 +3797,7 @@ export default function AdminPage() {
               while (d <= today0) {
                 if (d.getDay() === r.weekday) {
                   const dk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-                  if (dk >= since && !cancelSet.has(`${r.id}|${dk}`)) {
+                  if (dk >= since && (!r.until || dk <= r.until) && !cancelSet.has(`${r.id}|${dk}`)) {
                     const svc = r.service_key || "fitness";
                     const client = r.client_name || "Stálý klient";
                     const baseLabel = svcLabelOf(svc, "Pravidelná lekce");
