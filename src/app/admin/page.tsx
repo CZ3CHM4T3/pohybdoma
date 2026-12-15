@@ -5056,6 +5056,9 @@ export default function AdminPage() {
                                     <span className="font-semibold text-red-500">chybí e-mail</span>
                                   )}
                                   {deliveryBadges(inv)}
+                                  {inv.status === "issued" && (
+                                    <button type="button" onClick={() => { setEditIntroId(editIntroId === inv.id ? null : inv.id); setEditIntroText(inv.intro ?? ""); }} className="font-semibold text-gray-500 hover:text-brand-dark hover:underline" title="Upravit úvodní text této faktury">{editIntroId === inv.id ? "Zavřít text" : "✏ Upravit text"}</button>
+                                  )}
                                   {inv.status === "sent" && inv.email && (
                                     <button type="button" disabled={invBusy} onClick={() => sendReminder(inv)} className="font-semibold text-amber-700 hover:underline disabled:opacity-40" title="Jemné připomenutí platby na e-mail klienta">⏳ Poslat upomínku</button>
                                   )}
@@ -5072,6 +5075,17 @@ export default function AdminPage() {
                                 </>
                               )}
                             </div>
+                            {editIntroId === inv.id && (
+                              <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                <label className="block text-xs font-semibold text-gray-500 mb-1">Úvodní text této faktury</label>
+                                <textarea value={editIntroText} onChange={(e) => setEditIntroText(e.target.value)} rows={3} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" placeholder="Např. Dobrý den, fakturuji Vám za…" />
+                                <div className="mt-2 flex flex-wrap items-center gap-2">
+                                  <button type="button" onClick={() => updateInvoiceIntro(inv.id, editIntroText.trim())} className="rounded-md bg-brand-dark px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90">Uložit text</button>
+                                  <button type="button" onClick={() => setEditIntroId(null)} className="text-xs font-semibold text-gray-400 hover:text-gray-600">Zrušit</button>
+                                  <span className="text-[11px] text-gray-400">Projeví se v náhledu i PDF. Platí jen pro tuhle fakturu.</span>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })}
