@@ -1444,8 +1444,8 @@ export default function AdminPage() {
         amount: 11000, vs: "UKÁZKA",
         intro: fillIntro(invCfg?.intro_note, invMonth, "fitness tréninky, přípravu tenistů a sportovní masáže"),
         lines: [
-          { date: "", what: "Fitness trénink (Žaneta) — 4× á 900 Kč", amount: 3600 },
-          { date: "", what: "Fitness trénink (Jakub) — 4× á 900 Kč", amount: 3600 },
+          { date: "", what: "Lekce (Žaneta) — 4× á 900 Kč", amount: 3600 },
+          { date: "", what: "Lekce (Jakub) — 4× á 900 Kč", amount: 3600 },
           { date: "", what: "Příprava tenistů (Anička) — 8× á 200 Kč", amount: 1600 },
           { date: "", what: "Kruhový trénink — 4× á 250 Kč", amount: 1000 },
           { date: "", what: "Sportovní masáž — 2× á 600 Kč", amount: 1200 },
@@ -4140,7 +4140,7 @@ export default function AdminPage() {
           };
           // Fitness individuály i ruční „Fitness lekce" se v grafech vykazují jako JEDNO = „Individuály"
           const normCat = (c: string) => {
-            if (c === "Fitness individuály" || c === "Fitness lekce" || c === "Fitness trénink" || c === "Individuály") return "Individuály";
+            if (c === "Fitness individuály" || c === "Fitness lekce" || c === "Fitness trénink" || c === "Lekce" || c === "Individuály") return "Individuály";
             if (c === "Pohybová příprava tenistů" || c === "Příprava tenistů") return "Příprava tenistů";
             return c;
           };

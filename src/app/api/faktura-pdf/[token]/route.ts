@@ -56,8 +56,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
       amount: 11000, vs: "UKAZKA",
       intro: "Toto je UKÁZKOVÁ faktura pro kontrolu vzhledu — není to skutečný doklad.",
       lines: [
-        { date: "", what: "Fitness trénink (Žaneta) — 4× á 900 Kč", amount: 3600 },
-        { date: "", what: "Fitness trénink (Jakub) — 4× á 900 Kč", amount: 3600 },
+        { date: "", what: "Lekce (Žaneta) — 4× á 900 Kč", amount: 3600 },
+        { date: "", what: "Lekce (Jakub) — 4× á 900 Kč", amount: 3600 },
         { date: "", what: "Příprava tenistů (Anička) — 8× á 200 Kč", amount: 1600 },
         { date: "", what: "Kruhový trénink — 4× á 250 Kč", amount: 1000 },
         { date: "", what: "Sportovní masáž — 2× á 600 Kč", amount: 1200 },
