@@ -322,6 +322,8 @@ export default function AdminPage() {
   // Podzáložka ve Stálých klientech
   const [klientTab, setKlientTab] = useState<"individ" | "skupiny">("individ");
   const [invMonth, setInvMonth] = useState<string>(() => new Date().toLocaleDateString("sv-SE").slice(0, 7)); // "YYYY-MM"
+  const [editIntroId, setEditIntroId] = useState<string | null>(null);
+  const [editIntroText, setEditIntroText] = useState("");
   const [finView, setFinView] = useState<"prehled" | "mesic" | "individualy" | "skupinovky" | "celkem" | "fakturace" | "nedoplatky" | "analyza" | "cenik" | "archiv" | "ucetnictvi">("prehled");
   const [ucetMonths, setUcetMonths] = useState<string[]>(() => [new Date().toISOString().slice(0, 7)]); // vybrané měsíce "YYYY-MM" pro záložku Účetnictví (1, více, nebo celý rok)
   const [prodView, setProdView] = useState<"ind" | "grp">("ind");
@@ -1290,6 +1292,14 @@ export default function AdminPage() {
     if (uErr) { setError(`Faktura ${inv.number} odeslána, ale nešlo označit jako odeslaná: ` + uErr.message); }
     setInvoices((prev) => prev.map((i) => (i.id === inv.id ? { ...i, status: newStatus, sent_at: sentAt } : i)));
     return true;
+  }
+  // Vlastní úvodní text konkrétní faktury (přepíše standardní znění jen u ní).
+  async function updateInvoiceIntro(id: string, text: string) {
+    setError(null);
+    const { error } = await supabase.from("invoices").update({ intro: text }).eq("id", id);
+    if (error) { setError("Úprava textu faktury selhala: " + error.message); return; }
+    setInvoices((prev) => prev.map((i) => (i.id === id ? { ...i, intro: text } : i)));
+    setEditIntroId(null);
   }
   // Ikonky stavu doručení faktury (napojeno na Resend webhooky).
   function deliveryBadges(inv: InvoiceRow) {
@@ -4960,7 +4970,7 @@ export default function AdminPage() {
                                 <span className="text-xs text-gray-400">Číslo #{inv.number} zrušeno. Opravenou vystavíš výše (dostane nové číslo).</span>
                                 <a href={`/api/faktura-pdf/${inv.token}`} download={`faktura-${inv.number}.pdf`} className="ml-auto font-semibold text-gray-500 hover:text-brand-dark hover:underline" title="Stáhnout PDF (pošli e-mailem, přes WhatsApp…)">⬇ PDF</a>
                               </div>
-                            ) : (
+                            ) : (<>
                               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
                                 {inv.email ? (
                                   inv.status === "issued" ? (
@@ -4973,6 +4983,9 @@ export default function AdminPage() {
                                 )}
                                 {deliveryBadges(inv)}
                                 <a href={`/api/faktura-pdf/${inv.token}`} download={`faktura-${inv.number}.pdf`} className="font-semibold text-gray-500 hover:text-brand-dark hover:underline" title="Stáhnout PDF (pošli e-mailem, přes WhatsApp…)">⬇ PDF</a>
+                                {inv.status === "issued" && (
+                                  <button type="button" onClick={() => { setEditIntroId(editIntroId === inv.id ? null : inv.id); setEditIntroText(inv.intro ?? ""); }} className="font-semibold text-gray-500 hover:text-brand-dark hover:underline" title="Upravit úvodní text této faktury">{editIntroId === inv.id ? "Zavřít text" : "✏ Upravit text"}</button>
+                                )}
                                 {inv.status === "sent" && inv.email && (
                                   <button type="button" disabled={invBusy} onClick={() => sendReminder(inv)} className="font-semibold text-amber-700 hover:underline disabled:opacity-40" title="Jemné připomenutí platby na e-mail klienta">⏳ Poslat upomínku</button>
                                 )}
@@ -4987,6 +5000,18 @@ export default function AdminPage() {
                                   <button type="button" disabled={invBusy} onClick={() => openStorno(inv)} className="ml-auto font-semibold text-red-600 hover:underline" title="Zrušit odeslanou fakturu a poslat klientovi oznámení">Stornovat</button>
                                 )}
                               </div>
+                              {editIntroId === inv.id && (
+                                <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                  <label className="block text-xs font-semibold text-gray-500 mb-1">Úvodní text této faktury</label>
+                                  <textarea value={editIntroText} onChange={(e) => setEditIntroText(e.target.value)} rows={3} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" placeholder="Např. Dobrý den, fakturuji Vám za…" />
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <button type="button" onClick={() => updateInvoiceIntro(inv.id, editIntroText.trim())} className="rounded-md bg-brand-dark px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90">Uložit text</button>
+                                    <button type="button" onClick={() => setEditIntroId(null)} className="text-xs font-semibold text-gray-400 hover:text-gray-600">Zrušit</button>
+                                    <span className="text-[11px] text-gray-400">Projeví se v náhledu i PDF. Platí jen pro tuhle fakturu.</span>
+                                  </div>
+                                </div>
+                              )}
+                              </>
                             ))}
                           </div>
                         );
