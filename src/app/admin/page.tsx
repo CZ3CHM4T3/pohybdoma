@@ -2658,7 +2658,7 @@ export default function AdminPage() {
         </div>
 
         {/* ── Volno / zavřeno (prázdniny) – vypne pravidelné lekce v rozsahu (platí na všechny) ── */}
-        <section className="card p-5 mb-6 border border-amber-200 bg-amber-50/40">
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 mb-6 shadow-sm">
           <h3 className="text-sm font-semibold text-brand-dark mb-1">🌴 Volno / zavřeno</h3>
           <p className="text-xs text-gray-500 mb-3">
             Ve vybraných dnech se <strong>pravidelné lekce negenerují ani neúčtují</strong> (platí na všechny klienty). Když přesto někomu dáš hodinu, přidej ji na ten den jako <strong>jednorázovou</strong> – ta zůstane. Po koncovém dni se vše samo zase rozjede. <span className="text-gray-400">(Spusť recurring_breaks.sql.)</span>
