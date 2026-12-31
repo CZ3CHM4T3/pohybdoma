@@ -352,6 +352,7 @@ export default function AdminPage() {
   const [msgActive, setMsgActive] = useState<"ty" | "vy">("ty");
   const [msgBusy, setMsgBusy] = useState(false);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  const zpravyLoaded = useRef(false);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -479,6 +480,41 @@ export default function AdminPage() {
   useEffect(() => {
     try { localStorage.setItem("pd_admin_tab", tab); } catch { /* ignore */ }
   }, [tab]);
+  // Zprávy: rozpracovaná kampaň (ceny, úpravy textu, výběr…) přežije refresh – uloženo v prohlížeči.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("pd_zpravy_draft");
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (typeof d.subject === "string") setMsgSubject(d.subject);
+        if (typeof d.bodyTy === "string") setMsgBodyTy(d.bodyTy);
+        if (typeof d.bodyVy === "string") setMsgBodyVy(d.bodyVy);
+        if (typeof d.header === "boolean") setMsgHeader(d.header);
+        if (typeof d.headerTitle === "string") setMsgHeaderTitle(d.headerTitle);
+        if (typeof d.sluzba === "string") setMsgSluzba(d.sluzba);
+        if (typeof d.cenaNovi === "string") setMsgCenaNovi(d.cenaNovi);
+        if (typeof d.platnost === "string") setMsgPlatnost(d.platnost);
+        if (d.price && typeof d.price === "object") setMsgPrice(d.price);
+        if (d.override && typeof d.override === "object") setMsgOverride(d.override);
+        if (d.emailOverride && typeof d.emailOverride === "object") setMsgEmailOverride(d.emailOverride);
+        if (d.kruhac && typeof d.kruhac === "object") setMsgKruhac(d.kruhac);
+        if (Array.isArray(d.to)) setMsgTo(new Set(d.to as string[]));
+      }
+    } catch { /* ignore */ }
+    zpravyLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!zpravyLoaded.current) return;
+    try {
+      localStorage.setItem("pd_zpravy_draft", JSON.stringify({
+        subject: msgSubject, bodyTy: msgBodyTy, bodyVy: msgBodyVy,
+        header: msgHeader, headerTitle: msgHeaderTitle, sluzba: msgSluzba,
+        cenaNovi: msgCenaNovi, platnost: msgPlatnost,
+        price: msgPrice, override: msgOverride, emailOverride: msgEmailOverride,
+        kruhac: msgKruhac, to: Array.from(msgTo),
+      }));
+    } catch { /* ignore */ }
+  }, [msgSubject, msgBodyTy, msgBodyVy, msgHeader, msgHeaderTitle, msgSluzba, msgCenaNovi, msgPlatnost, msgPrice, msgOverride, msgEmailOverride, msgKruhac, msgTo]);
 
   // Produkty (editace dlaždic na /produkty)
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -2715,6 +2751,7 @@ export default function AdminPage() {
                 <button type="button" onClick={() => setMsgActive("vy")} className={`px-3 py-1 font-semibold ${msgActive === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>Vykání</button>
               </div>
               <span className="text-xs text-slate-400">u každého klienta se vezme podle jeho tónu</span>
+              <button type="button" onClick={() => { if (confirm("Obnovit výchozí text (tykání i vykání)? Tvoje ruční úpravy šablony se přepíšou.")) { setMsgBodyTy(MSG_DEFAULT_TY); setMsgBodyVy(MSG_DEFAULT_VY); } }} className="ml-auto text-xs font-semibold text-slate-500 hover:underline">Obnovit výchozí text</button>
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
               <div>
