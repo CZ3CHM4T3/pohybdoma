@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { GripVertical, Radio, UserX, Film, Flame, CalendarDays, CalendarCheck, Users, Star, Mail, Compass, BarChart3, Gift, FileText, Receipt, Trash2, Package, LayoutDashboard, ClipboardList, Send, CheckCheck, MailWarning, Eye, Sigma, Dumbbell } from "lucide-react";
@@ -38,6 +38,7 @@ const ADMIN_TABS = [
   { k: "clenove", label: "Členové", Icon: Users, active: "bg-blue-600 text-white", icon: "text-blue-500" },
   { k: "recenze", label: "Recenze", Icon: Star, active: "bg-orange-500 text-white", icon: "text-orange-500" },
   { k: "newsletter", label: "Newsletter", Icon: Mail, active: "bg-teal-600 text-white", icon: "text-teal-500" },
+  { k: "zpravy", label: "Zprávy", Icon: Send, active: "bg-sky-700 text-white", icon: "text-sky-600" },
   { k: "pruvodce", label: "Průvodce", Icon: Compass, active: "bg-fuchsia-600 text-white", icon: "text-fuchsia-500" },
   { k: "blog", label: "Blog", Icon: FileText, active: "bg-rose-600 text-white", icon: "text-rose-500" },
   { k: "produkty", label: "Produkty", Icon: Package, active: "bg-slate-700 text-white", icon: "text-slate-500" },
@@ -51,7 +52,7 @@ const ADMIN_GROUPS = [
   { k: "provoz", label: "Provoz", Icon: CalendarDays, active: "bg-sky-600 text-white", icon: "text-sky-500", tabs: ["rozvrh", "rezervace", "dochazka"] },
   { k: "penize", label: "Peníze", Icon: Receipt, active: "bg-green-700 text-white", icon: "text-green-600", tabs: ["faktury", "analytika", "celkem", "ucetnictvi"] },
   { k: "obsah", label: "Obsah", Icon: Film, active: "bg-violet-600 text-white", icon: "text-violet-500", tabs: ["videa", "live", "vyzva", "blog", "produkty"] },
-  { k: "lide", label: "Lidé", Icon: Users, active: "bg-blue-600 text-white", icon: "text-blue-500", tabs: ["clenove", "recenze", "newsletter", "pruvodce"] },
+  { k: "lide", label: "Lidé", Icon: Users, active: "bg-blue-600 text-white", icon: "text-blue-500", tabs: ["clenove", "recenze", "newsletter", "zpravy", "pruvodce"] },
 ];
 // Barvy dlaždic produktů (klíč → třídy pozadí/ikony)
 const PRODUCT_ACCENTS: Record<string, { bg: string; icon: string }> = {
@@ -80,6 +81,51 @@ function slugifyVideo(s: string): string {
 function toArr(s: string): string[] {
   return s.split(",").map((x) => x.trim()).filter(Boolean);
 }
+// ── Zprávy klientům: pomocné funkce ──────────────────────────────────────────
+// Křestní jméno z celého jména.
+function firstNameOf(full: string): string {
+  return (full || "").trim().split(/\s+/)[0] || "";
+}
+// Přibližný 5. pád (oslovení) z křestního jména – jen bezpečné případy.
+// Když si nejsme jistí, vrátíme jméno beze změny (líp než špatný tvar).
+// U reálných klientů je stejně vyplněný `oslic` ze SQL, tahle funkce je fallback.
+function vocativeCs(first: string): string {
+  const n = (first || "").trim();
+  if (!n) return "";
+  const low = n.toLowerCase();
+  if (low.endsWith("ka")) return n.slice(0, -2) + "ko"; // Veronika→Veroniko, Monika→Moniko
+  if (low.endsWith("ra")) return n.slice(0, -2) + "ro"; // Bára→Báro, Klára→Kláro
+  if (low.endsWith("a")) return n.slice(0, -1) + "o";    // Jana→Jano, Dita→Dito
+  return n; // mužská/ostatní – raději beze změny (ať to nepůsobí jako pěst na oko)
+}
+// HTML escape pro text od uživatele vkládaný do e-mailu.
+function escHtml(s: string): string {
+  return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+// Výchozí znění e-mailu o zdražení – verze tykání a vykání.
+const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že spolu cvičíme. Chci Ti s předstihem dát vědět o jedné změně od ledna.
+
+Od ledna 2027 bude cena za {sluzba} {cena} Kč/h. V okolí se srovnatelné lekce běžně pohybují mezi 800–2000 Kč a tahle cena líp odpovídá tomu, co spolu děláme.
+
+Všechno ostatní zůstává při starém — časy i naše spolupráce. Díky, že jsme spolu.
+
+{podpis}`;
+const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji, že spolu cvičíme. Chci Vám s předstihem dát vědět o jedné změně od ledna.
+
+Od ledna 2027 bude cena za {sluzba} {cena} Kč/h. V okolí se srovnatelné lekce běžně pohybují mezi 800–2000 Kč a tahle cena líp odpovídá tomu, co spolu děláme.
+
+Vše ostatní zůstává při starém — časy i naše spolupráce. Děkuji za důvěru.
+
+{podpis}`;
+// Proměnné nabízené v editoru (klikací značky).
+const MSG_VARS: { token: string; label: string }[] = [
+  { token: "{jmeno}", label: "Jméno" },
+  { token: "{cena}", label: "Cena" },
+  { token: "{cena_novi}", label: "Cena pro nové" },
+  { token: "{sluzba}", label: "Služba" },
+  { token: "{platnost}", label: "Platnost" },
+  { token: "{podpis}", label: "Podpis" },
+];
 // Doplní 30 denních sloupců (i prázdné dny) z řídké série {d,n}.
 function daily30(series: { d: string; n: number }[]): { label: string; n: number }[] {
   const map = new Map(series.map((x) => [x.d, x.n]));
@@ -185,7 +231,7 @@ type RecurringBreak = { id: string; start_date: string; end_date: string; label:
 type ServiceCatalog = { key: string; label: string; unit: string; intro_term: string | null; price: number; bill_mode: string; active: boolean; position: number };
 type ClientPrice = { client_name: string; service_key: string; price: number };
 type PriceChange = { service_key: string; from_date: string; price: number };
-type ClientRow = { id: string; name: string; email: string | null; note: string | null; bill_group: string | null };
+type ClientRow = { id: string; name: string; email: string | null; note: string | null; bill_group: string | null; tone?: string | null; oslic?: string | null };
 type InvoiceRow = {
   id: string; number: number; token: string; payer_name: string; bill_name: string | null;
   address: string | null; ico: string | null; dic: string | null; email: string | null; month: string;
@@ -282,6 +328,24 @@ export default function AdminPage() {
   const isBreakDay = (dk: string) => breaks.some((b) => dk >= b.start_date && dk <= b.end_date);
   const [recCancels, setRecCancels] = useState<{ recurring_id: string; date: string; cancelled_by: string | null; moved: boolean; billed: boolean }[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
+  // ── Zprávy klientům (hromadné + personalizované maily) ──
+  const [msgSubject, setMsgSubject] = useState("Úprava cen od ledna 2027");
+  const [msgBodyTy, setMsgBodyTy] = useState(MSG_DEFAULT_TY);
+  const [msgBodyVy, setMsgBodyVy] = useState(MSG_DEFAULT_VY);
+  const [msgHeader, setMsgHeader] = useState(true);
+  const [msgHeaderTitle, setMsgHeaderTitle] = useState("");
+  const [msgSluzba, setMsgSluzba] = useState("Lekce");
+  const [msgCenaNovi, setMsgCenaNovi] = useState("1500");
+  const [msgPlatnost, setMsgPlatnost] = useState("");
+  const [msgTo, setMsgTo] = useState<Set<string>>(new Set());
+  const [msgPrice, setMsgPrice] = useState<Record<string, string>>({});
+  const [msgOverride, setMsgOverride] = useState<Record<string, string>>({});
+  const [msgBulkPrice, setMsgBulkPrice] = useState("");
+  const [msgPreviewId, setMsgPreviewId] = useState<string | null>(null);
+  const [msgActive, setMsgActive] = useState<"ty" | "vy">("ty");
+  const [msgBusy, setMsgBusy] = useState(false);
+  const taTyRef = useRef<HTMLTextAreaElement | null>(null);
+  const taVyRef = useRef<HTMLTextAreaElement | null>(null);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -542,7 +606,7 @@ export default function AdminPage() {
     supabase.from("block_attendance").select("block_id, date, name").then(({ data }) => {
       if (data) setBlockAttendance(data as { block_id: string; date: string; name: string }[]);
     });
-    supabase.from("clients").select("id, name, email, note, bill_group").order("name").then(({ data }) => {
+    supabase.from("clients").select("id, name, email, note, bill_group, tone, oslic").order("name").then(({ data }) => {
       if (data) setClients(data as ClientRow[]);
     });
     supabase.from("billing_map").select("name, bill_to").then(({ data }) => {
@@ -863,7 +927,7 @@ export default function AdminPage() {
     });
     if (error) { setError("Uložení klienta selhalo (spustil jsi clients.sql?): " + error.message); return; }
     setNewClientName(""); setNewClientEmail("");
-    const { data } = await supabase.from("clients").select("id, name, email, note, bill_group").order("name");
+    const { data } = await supabase.from("clients").select("id, name, email, note, bill_group, tone, oslic").order("name");
     if (data) setClients(data as ClientRow[]);
   }
   async function deleteClient(id: string) {
@@ -884,7 +948,7 @@ export default function AdminPage() {
     if (error) { setError("Smazání klienta selhalo: " + error.message); return; }
     // Autoritativní přenačtení z DB (ať rozvrh odpovídá realitě)
     const [cl, rc] = await Promise.all([
-      supabase.from("clients").select("id, name, email, note, bill_group").order("name"),
+      supabase.from("clients").select("id, name, email, note, bill_group, tone, oslic").order("name"),
       supabase.from("recurring_lessons").select("*").order("weekday").order("time"),
     ]);
     if (cl.data) setClients(cl.data as ClientRow[]);
@@ -1491,6 +1555,135 @@ export default function AdminPage() {
       if (noMail.length) msg += `  Bez e-mailu (přeskočeno): ${noMail.map((i) => i.payer_name).join(", ")}.`;
       setError(msg);
     } finally { setInvBusy(false); }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  //  ZPRÁVY KLIENTŮM – hromadné i personalizované maily (oddělené od faktur)
+  // ══════════════════════════════════════════════════════════════════════════
+  // Tón klienta (ty/vy) – uloží se k němu, příště sedí sám.
+  async function setClientTone(id: string, tone: "ty" | "vy") {
+    setClients((prev) => prev.map((c) => (c.id === id ? { ...c, tone } : c)));
+    const { error } = await supabase.from("clients").update({ tone }).eq("id", id);
+    if (error) setError("Uložení tónu selhalo (spustil jsi SQL s clients.tone?): " + error.message);
+  }
+  // Vloží značku do právě upravovaného textu (na pozici kurzoru).
+  function insertMsgVar(token: string) {
+    const ref = msgActive === "vy" ? taVyRef : taTyRef;
+    const el = ref.current;
+    const cur = msgActive === "vy" ? msgBodyVy : msgBodyTy;
+    const setter = msgActive === "vy" ? setMsgBodyVy : setMsgBodyTy;
+    if (!el) { setter(cur + token); return; }
+    const s = el.selectionStart ?? cur.length;
+    const e = el.selectionEnd ?? cur.length;
+    setter(cur.slice(0, s) + token + cur.slice(e));
+    requestAnimationFrame(() => { try { el.focus(); const p = s + token.length; el.setSelectionRange(p, p); } catch { /* ignore */ } });
+  }
+  // Podpis podle tónu.
+  function msgPodpis(tone: string) {
+    return tone === "vy" ? "S pozdravem,\nJan Schröffel · POHYB DOMA" : "Měj se,\nHonza";
+  }
+  // Oslovení klienta (ručně vyplněné `oslic`, jinak přibližný 5. pád z křestního).
+  function msgOslic(c: ClientRow) {
+    return (c.oslic && c.oslic.trim()) || vocativeCs(firstNameOf(c.name));
+  }
+  // Dosadí proměnné do textu pro konkrétního klienta (nebo vrátí jeho ruční úpravu).
+  function msgFill(c: ClientRow): string {
+    const tone = c.tone === "ty" ? "ty" : "vy";
+    const base = msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy);
+    const cena = (msgPrice[c.id] ?? "").trim();
+    return base
+      .replace(/\{jmeno\}/g, msgOslic(c))
+      .replace(/\{cena_novi\}/g, msgCenaNovi.trim())
+      .replace(/\{cena\}/g, cena || "…")
+      .replace(/\{sluzba\}/g, msgSluzba.trim())
+      .replace(/\{platnost\}/g, msgPlatnost.trim())
+      .replace(/\{podpis\}/g, msgPodpis(tone));
+  }
+  // Používá šablona pro daného klienta značku {cena}? (kvůli upozornění na chybějící cenu)
+  function msgNeedsPrice(c: ClientRow): boolean {
+    const tone = c.tone === "ty" ? "ty" : "vy";
+    return (msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy)).includes("{cena}");
+  }
+  // Celé HTML e-mailu pro klienta (hlavička s logem + text + patička).
+  function msgEmailHtml(c: ClientRow): string {
+    const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Oxygen,Ubuntu,Helvetica,Arial,sans-serif";
+    const bodyHtml = escHtml(msgFill(c)).split(/\n{2,}/)
+      .map((p) => `<p style="margin:0 0 15px;color:#334155;font-size:15px;line-height:1.6">${p.replace(/\n/g, "<br>")}</p>`).join("");
+    const header = msgHeader
+      ? `<tr><td style="background:#062A6B;height:6px;line-height:6px;font-size:0;border-radius:16px 16px 0 0">&nbsp;</td></tr>
+    <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:28px 28px 18px;text-align:center;border-bottom:1px solid #eef2f7">
+      <img src="https://pohybdoma.cz/LOGO.png" alt="POHYB DOMA" width="200" style="display:block;margin:0 auto 12px;width:200px;max-width:72%;height:auto">
+      ${msgHeaderTitle.trim()
+        ? `<div style="font-size:22px;font-weight:bold;color:#062A6B;letter-spacing:.3px">${escHtml(msgHeaderTitle.trim())}</div>`
+        : `<div style="font-size:23px;font-weight:bold;color:#062A6B;letter-spacing:.3px">Mgr. Jan Schröffel</div><div style="font-size:13px;color:#64748b;margin-top:3px">lektor pohybu · pohybdoma.cz</div>`}
+    </td></tr>`
+      : `<tr><td style="background:#062A6B;height:6px;line-height:6px;font-size:0;border-radius:16px 16px 0 0">&nbsp;</td></tr>`;
+    return `
+<div style="background:#eef2f7;padding:24px 10px;font-family:${font}">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;border-collapse:collapse">
+    ${header}
+    <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:24px 28px 10px">${bodyHtml}</td></tr>
+    <tr><td bgcolor="#f8fafc" style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 28px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.7">
+      <span style="color:#062A6B;font-weight:bold;font-size:13px">Honza — POHYB DOMA</span><br>
+      ${BUSINESS.name} · ${BUSINESS.address} · IČO ${BUSINESS.ico}<br>
+      <a href="https://pohybdoma.cz" style="color:#1976FF;text-decoration:none">pohybdoma.cz</a>
+    </td></tr>
+  </table>
+</div>`.trim();
+  }
+  // Příjemci: klienti s e-mailem (jen těm se dá poslat).
+  function msgRecipients(): ClientRow[] {
+    return clients.filter((c) => msgTo.has(c.id) && (c.email ?? "").trim());
+  }
+  // Pošle jednu zprávu konkrétnímu klientovi.
+  async function sendOneMsg(c: ClientRow): Promise<boolean> {
+    if (!c.email) return false;
+    const { error } = await supabase.rpc("admin_send_email", {
+      p_to: c.email, p_subject: msgSubject.trim(), p_html: msgEmailHtml(c),
+    });
+    if (error) { setError(`Zpráva pro ${c.name} selhala: ` + error.message); return false; }
+    return true;
+  }
+  // Pošle jednu zprávu z náhledové karty (s potvrzením).
+  async function sendMsgTo(c: ClientRow) {
+    if (msgBusy) return;
+    if (!msgSubject.trim()) { setError("Doplň předmět e-mailu."); return; }
+    if (!c.email) { setError(`${c.name} nemá e-mail.`); return; }
+    if (!confirm(`Poslat zprávu klientovi ${c.name} (${c.email})?`)) return;
+    setMsgBusy(true); setError(null);
+    try {
+      const ok = await sendOneMsg(c);
+      if (ok) setError(`✅ Zpráva odeslána na ${c.name} (${c.email}).`);
+    } finally { setMsgBusy(false); }
+  }
+  // Hromadné rozeslání vybraným – 1s prodleva, 1 opakování při chybě, výpis co neprošlo.
+  async function sendAllMsg() {
+    if (msgBusy) return;
+    if (!msgSubject.trim()) { setError("Doplň předmět e-mailu."); return; }
+    const targets = msgRecipients();
+    if (!targets.length) { setError("Nikdo vybraný (nebo vybraní nemají e-mail)."); return; }
+    const missing = targets.filter((c) => msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim());
+    if (missing.length && !confirm(`U ${missing.length} lidí chybí cena ({cena}): ${missing.map((c) => c.name).join(", ")}.\nOdeslat i tak?`)) return;
+    if (!confirm(`Odeslat ${targets.length} ${targets.length === 1 ? "zprávu" : "zpráv"}?\nPředmět: „${msgSubject.trim()}"`)) return;
+    setMsgBusy(true); setError(null);
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      let ok = 0;
+      const failed: string[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        setError(`Odesílám ${i + 1}/${targets.length}…`);
+        let sent = false;
+        for (let attempt = 1; attempt <= 2 && !sent; attempt++) {
+          sent = await sendOneMsg(targets[i]);
+          if (!sent && attempt < 2) await sleep(1200);
+        }
+        if (sent) ok++; else failed.push(targets[i].name);
+        if (i < targets.length - 1) await sleep(1000);
+      }
+      let msg = `Hotovo – odesláno ${ok} z ${targets.length}.`;
+      if (failed.length) msg += `  ⚠️ NEODESLÁNO: ${failed.join(", ")} — zkus u nich „Poslat".`;
+      setError(msg);
+    } finally { setMsgBusy(false); }
   }
   // Přepnutí „zaplaceno" na faktuře
   async function setInvoicePaid(inv: InvoiceRow, paid: boolean) {
@@ -2366,6 +2559,163 @@ export default function AdminPage() {
             </div>
           );
         })()}
+
+        {tab === "zpravy" && (
+        <section className="card p-6 mb-8">
+          <div className="flex items-center gap-2 mb-1">
+            <Send className="h-5 w-5 text-sky-600" />
+            <h2 className="text-lg font-semibold text-brand-dark">Zprávy klientům</h2>
+          </div>
+          <p className="text-sm text-gray-500 mb-5">
+            Napiš jednou, rozešli všem — každému po svém (jméno, cena, tón ty/vy). Před odesláním vidíš náhled u každého a text můžeš doladit. Odděleno od faktur.
+          </p>
+
+          {/* 1 · Příjemci */}
+          <div className="rounded-xl border border-slate-200 p-4 mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                1 · Příjemci <span className="text-slate-400 normal-case font-normal">— vybráno {msgRecipients().length}</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim()).map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Všichni s e-mailem</button>
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim() && c.tone === "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen ty</button>
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim() && c.tone !== "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen vy</button>
+                <button type="button" onClick={() => setMsgTo(new Set())} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Zrušit výběr</button>
+              </div>
+            </div>
+            <div className="max-h-72 overflow-auto rounded-lg border border-slate-100 divide-y divide-slate-100">
+              {clients.map((c) => {
+                const hasMail = !!(c.email ?? "").trim();
+                const sel = msgTo.has(c.id);
+                const tone = c.tone === "ty" ? "ty" : "vy";
+                return (
+                  <div key={c.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${hasMail ? "" : "opacity-50"}`}>
+                    <label className="flex items-center gap-2 min-w-[180px] flex-1 cursor-pointer">
+                      <input type="checkbox" checked={sel} disabled={!hasMail} onChange={() => setMsgTo((prev) => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />
+                      <span className="font-medium text-slate-700">{c.name}</span>
+                      <span className="text-xs text-slate-400">{hasMail ? c.email : "bez e-mailu"}</span>
+                    </label>
+                    <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
+                      <button type="button" onClick={() => setClientTone(c.id, "ty")} className={`px-2 py-0.5 font-semibold ${tone === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>ty</button>
+                      <button type="button" onClick={() => setClientTone(c.id, "vy")} className={`px-2 py-0.5 font-semibold ${tone === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>vy</button>
+                    </div>
+                    <div className="inline-flex items-center gap-1">
+                      <input type="number" inputMode="numeric" placeholder="cena" value={msgPrice[c.id] ?? ""} onChange={(e) => setMsgPrice((prev) => ({ ...prev, [c.id]: e.target.value }))} className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm" />
+                      <span className="text-xs text-slate-400">Kč/h</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span>Hromadně nastavit cenu označeným:</span>
+              <input type="number" inputMode="numeric" placeholder="např. 1200" value={msgBulkPrice} onChange={(e) => setMsgBulkPrice(e.target.value)} className="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm" />
+              <button type="button" onClick={() => setMsgPrice((prev) => { const n = { ...prev }; msgRecipients().forEach((c) => { n[c.id] = msgBulkPrice.trim(); }); return n; })} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Použít na vybrané</button>
+            </div>
+          </div>
+
+          {/* 2 · Zpráva */}
+          <div className="rounded-xl border border-slate-200 p-4 mb-4">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">2 · Zpráva</div>
+            <label className="block text-xs text-slate-500 mb-1">Předmět</label>
+            <input value={msgSubject} onChange={(e) => setMsgSubject(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mb-3" />
+
+            <div className="text-xs text-slate-500 mb-1">Vlož značku (dosadí se u každého po svém — kliká se do aktivního pole):</div>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {MSG_VARS.map((v) => (
+                <button key={v.token} type="button" onClick={() => insertMsgVar(v.token)} className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100">{v.label}</button>
+              ))}
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Text — tykání</label>
+                <textarea ref={taTyRef} value={msgBodyTy} onFocus={() => setMsgActive("ty")} onChange={(e) => setMsgBodyTy(e.target.value)} rows={9} className={`w-full rounded-lg border px-3 py-2 text-sm font-mono ${msgActive === "ty" ? "border-sky-400 ring-1 ring-sky-200" : "border-slate-300"}`} />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Text — vykání</label>
+                <textarea ref={taVyRef} value={msgBodyVy} onFocus={() => setMsgActive("vy")} onChange={(e) => setMsgBodyVy(e.target.value)} rows={9} className={`w-full rounded-lg border px-3 py-2 text-sm font-mono ${msgActive === "vy" ? "border-sky-400 ring-1 ring-sky-200" : "border-slate-300"}`} />
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Služba ({"{sluzba}"})</label>
+                <input value={msgSluzba} onChange={(e) => setMsgSluzba(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Cena pro nové ({"{cena_novi}"})</label>
+                <input value={msgCenaNovi} onChange={(e) => setMsgCenaNovi(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Platnost ({"{platnost}"})</label>
+                <input value={msgPlatnost} onChange={(e) => setMsgPlatnost(e.target.value)} placeholder="např. do 31. 3. 2027" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <label className="flex items-center gap-2 text-slate-600">
+                <input type="checkbox" checked={msgHeader} onChange={(e) => setMsgHeader(e.target.checked)} />
+                Hlavička s logem
+              </label>
+              {msgHeader && (
+                <input value={msgHeaderTitle} onChange={(e) => setMsgHeaderTitle(e.target.value)} placeholder="Nadpis v hlavičce (prázdné = Mgr. Jan Schröffel)" className="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              )}
+            </div>
+          </div>
+
+          {/* 3 · Náhledy u klientů */}
+          <div className="rounded-xl border border-slate-200 p-4 mb-4">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">
+              3 · Náhledy u klientů <span className="text-slate-400 normal-case font-normal">— uprav text před odesláním</span>
+            </div>
+            {msgRecipients().length === 0 ? (
+              <p className="text-sm text-slate-400">Nikdo vybraný. Vyber příjemce nahoře.</p>
+            ) : (
+              <div className="space-y-3">
+                {msgRecipients().map((c) => {
+                  const tone = c.tone === "ty" ? "ty" : "vy";
+                  const edited = msgOverride[c.id] !== undefined;
+                  const text = edited ? msgOverride[c.id] : msgFill(c);
+                  return (
+                    <div key={c.id} className="rounded-lg border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
+                        <span className="font-semibold text-slate-700">{c.name}</span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{tone} · {(msgPrice[c.id] ?? "").trim() || "—"} Kč</span>
+                        <span className="text-xs text-slate-400">{c.email}</span>
+                        {msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim() && (
+                          <span className="text-xs font-semibold text-amber-600">⚠ chybí cena</span>
+                        )}
+                        <div className="ml-auto flex items-center gap-2">
+                          {edited && (
+                            <button type="button" onClick={() => setMsgOverride((prev) => { const n = { ...prev }; delete n[c.id]; return n; })} className="text-xs font-semibold text-slate-500 hover:underline">vrátit k šabloně</button>
+                          )}
+                          <button type="button" onClick={() => setMsgPreviewId(msgPreviewId === c.id ? null : c.id)} className="text-xs font-semibold text-sky-600 hover:underline">{msgPreviewId === c.id ? "skrýt náhled" : "náhled e-mailu"}</button>
+                          <button type="button" disabled={msgBusy} onClick={() => sendMsgTo(c)} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"><Send className="h-3.5 w-3.5" />Poslat</button>
+                        </div>
+                      </div>
+                      <textarea value={text} onChange={(e) => setMsgOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} rows={6} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                      {msgPreviewId === c.id && (
+                        <div className="mt-3 overflow-hidden rounded-lg border border-slate-200">
+                          <iframe title={`náhled-${c.id}`} srcDoc={msgEmailHtml(c)} className="w-full h-[480px] bg-white" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Odeslat vše */}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={msgBusy} onClick={sendAllMsg} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">
+              <Send className="h-4 w-4" />{msgBusy ? "Odesílám…" : `Odeslat vše (${msgRecipients().length})`}
+            </button>
+            <span className="text-xs text-slate-400">1 s prodleva mezi maily · opakování při chybě · výpis, co neprošlo</span>
+          </div>
+        </section>
+        )}
 
         {tab === "videa" && (
         <section className="card p-6 mb-8">
