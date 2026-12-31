@@ -1587,9 +1587,9 @@ export default function AdminPage() {
     setter(cur.slice(0, s) + token + cur.slice(e));
     requestAnimationFrame(() => { try { el.focus(); const p = s + token.length; el.setSelectionRange(p, p); } catch { /* ignore */ } });
   }
-  // Podpis podle tónu.
+  // Zakončení podle tónu (vlastní podpis „Honza" je pak grafický blok v mailu).
   function msgPodpis(tone: string) {
-    return tone === "vy" ? "S pozdravem,\nJan Schröffel · POHYB DOMA" : "Měj se,\nHonza";
+    return tone === "vy" ? "S pozdravem," : "Měj se,";
   }
   // Oslovení klienta (ručně vyplněné `oslic`, jinak přibližný 5. pád z křestního).
   function msgOslic(c: ClientRow) {
@@ -1632,7 +1632,11 @@ export default function AdminPage() {
 <div style="background:#eef2f7;padding:24px 10px;font-family:${font}">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;border-collapse:collapse">
     ${header}
-    <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:24px 28px 10px">${bodyHtml}</td></tr>
+    <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:24px 28px 6px">${bodyHtml}</td></tr>
+    <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 28px 24px">
+      <div style="font-family:'Brush Script MT','Segoe Script','Bradley Hand',cursive;font-size:38px;color:#062A6B;line-height:1">Honza</div>
+      <div style="font-size:13px;color:#64748b;margin-top:4px">Jan Schröffel · POHYB DOMA · lektor pohybu</div>
+    </td></tr>
     <tr><td bgcolor="#f8fafc" style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 28px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.7">
       <span style="color:#062A6B;font-weight:bold;font-size:13px">Honza — POHYB DOMA</span><br>
       ${BUSINESS.name} · ${BUSINESS.address} · IČO ${BUSINESS.ico}<br>
@@ -2636,12 +2640,12 @@ export default function AdminPage() {
                               <span className="text-xs font-semibold text-slate-500">Text (upravitelný)</span>
                               {edited && <button type="button" onClick={() => setMsgOverride((prev) => { const n = { ...prev }; delete n[c.id]; return n; })} className="text-xs font-semibold text-slate-500 hover:underline">vrátit k šabloně</button>}
                             </div>
-                            <textarea value={text} onChange={(e) => setMsgOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} rows={16} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+                            <textarea value={text} onChange={(e) => setMsgOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} rows={22} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
                           </div>
                           <div>
                             <div className="text-xs font-semibold text-slate-500 mb-1">Náhled e-mailu (jak reálně přijde)</div>
                             <div className="overflow-hidden rounded-lg border border-slate-200">
-                              <iframe title={`náhled-${c.id}`} srcDoc={msgEmailHtml(c)} className="w-full h-[440px] bg-white" />
+                              <iframe title={`náhled-${c.id}`} srcDoc={msgEmailHtml(c)} className="w-full h-[560px] bg-white" />
                             </div>
                           </div>
                         </div>
@@ -2685,7 +2689,7 @@ export default function AdminPage() {
             <div className="grid gap-3 lg:grid-cols-2">
               <div>
                 <div className="text-xs font-semibold text-slate-500 mb-1">Text (píšeš se značkami)</div>
-                <textarea ref={taRef} value={msgActive === "vy" ? msgBodyVy : msgBodyTy} onChange={(e) => (msgActive === "vy" ? setMsgBodyVy(e.target.value) : setMsgBodyTy(e.target.value))} rows={16} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono" />
+                <textarea ref={taRef} value={msgActive === "vy" ? msgBodyVy : msgBodyTy} onChange={(e) => (msgActive === "vy" ? setMsgBodyVy(e.target.value) : setMsgBodyTy(e.target.value))} rows={22} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono" />
               </div>
               {(() => {
                 const sample = (msgOpenId && clients.find((c) => c.id === msgOpenId)) || msgRecipients()[0] || clients.find((c) => emailOf(c)) || clients[0];
@@ -2694,7 +2698,7 @@ export default function AdminPage() {
                   <div>
                     <div className="text-xs font-semibold text-slate-500 mb-1">Náhled e-mailu <span className="font-normal text-slate-400">({msgActive === "vy" ? "vykání" : "tykání"}, vzor: {sample.name})</span></div>
                     <div className="overflow-hidden rounded-lg border border-slate-200">
-                      <iframe title="náhled-šablony" srcDoc={msgEmailHtml(sample, msgActive)} className="w-full h-[440px] bg-white" />
+                      <iframe title="náhled-šablony" srcDoc={msgEmailHtml(sample, msgActive)} className="w-full h-[560px] bg-white" />
                     </div>
                   </div>
                 );
