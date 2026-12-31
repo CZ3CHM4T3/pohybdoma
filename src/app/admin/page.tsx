@@ -107,18 +107,18 @@ const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že 
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí {cena} Kč/h.
+Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí {cena} Kč/h.{kruhac}
 
-Časy i všechno ostatní zůstává při starém. Díky, že jsme spolu.
+Časy i všechno ostatní zůstává při starém. Kdyby Ti k tomu něco vrtalo hlavou, klidně se ozvi.
 
 {podpis}`;
 const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji, že spolu cvičíme. Chci Vám dát vědět o jedné změně od ledna.
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí {cena} Kč/h.
+Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí {cena} Kč/h.{kruhac}
 
-Časy i vše ostatní zůstává při starém. Děkuji za důvěru.
+Časy i vše ostatní zůstává při starém. Kdyby Vám k tomu něco vrtalo hlavou, klidně se ozvěte.
 
 {podpis}`;
 // Proměnné nabízené v editoru (klikací značky).
@@ -128,6 +128,7 @@ const MSG_VARS: { token: string; label: string }[] = [
   { token: "{cena_novi}", label: "Cena pro nové" },
   { token: "{sluzba}", label: "Služba" },
   { token: "{platnost}", label: "Platnost" },
+  { token: "{kruhac}", label: "Kruháč (sleva 500)" },
   { token: "{podpis}", label: "Podpis" },
 ];
 // Doplní 30 denních sloupců (i prázdné dny) z řídké série {d,n}.
@@ -345,6 +346,7 @@ export default function AdminPage() {
   const [msgPrice, setMsgPrice] = useState<Record<string, string>>({});
   const [msgOverride, setMsgOverride] = useState<Record<string, string>>({});
   const [msgEmailOverride, setMsgEmailOverride] = useState<Record<string, string>>({});
+  const [msgKruhac, setMsgKruhac] = useState<Record<string, boolean>>({});
   const [msgBulkPrice, setMsgBulkPrice] = useState("");
   const [msgOpenId, setMsgOpenId] = useState<string | null>(null);
   const [msgActive, setMsgActive] = useState<"ty" | "vy">("ty");
@@ -1591,13 +1593,22 @@ export default function AdminPage() {
     setter(cur.slice(0, s) + token + cur.slice(e));
     requestAnimationFrame(() => { try { el.focus(); const p = s + token.length; el.setSelectionRange(p, p); } catch { /* ignore */ } });
   }
-  // Zakončení podle tónu (vlastní podpis „Honza" je pak grafický blok v mailu).
+  // Zakončení podle tónu – novoroční přání (vlastní podpis „Honza" je grafický blok níž).
   function msgPodpis(tone: string) {
-    return tone === "vy" ? "S pozdravem," : "Měj se,";
+    return tone === "vy"
+      ? "Do nového roku Vám přeju hlavně pevné zdraví a spoustu energie plnit si svoje přání."
+      : "Do nového roku Ti přeju hlavně pevné zdraví a spoustu energie plnit si svoje přání.";
   }
   // Oslovení klienta (ručně vyplněné `oslic`, jinak přibližný 5. pád z křestního).
   function msgOslic(c: ClientRow) {
     return (c.oslic && c.oslic.trim()) || vocativeCs(firstNameOf(c.name));
+  }
+  // Chodí klient i na kruháč (dvě služby → extra sleva)? Ručně má přednost, jinak z kruháč-členů.
+  function isKruhac(c: ClientRow): boolean {
+    const ov = msgKruhac[c.id];
+    if (ov !== undefined) return ov;
+    const nm = c.name.trim().toLowerCase();
+    return blockMembers.some((bm) => (bm.name ?? "").trim().toLowerCase() === nm);
   }
   // Dosadí proměnné do textu pro konkrétního klienta (nebo vrátí jeho ruční úpravu).
   // forceTone: pro vzorový náhled šablony (ignoruje ruční úpravu, použije zvolenou verzi).
@@ -1605,12 +1616,18 @@ export default function AdminPage() {
     const tone = forceTone ?? (c.tone === "ty" ? "ty" : "vy");
     const base = forceTone ? (tone === "ty" ? msgBodyTy : msgBodyVy) : (msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy));
     const cena = (msgPrice[c.id] ?? "").trim();
+    const kruhac = isKruhac(c)
+      ? (tone === "ty"
+        ? " A navíc u mě chodíš i na kruháč — za dvě služby máš ještě extra slevu 500 Kč."
+        : " A navíc u mě chodíte i na kruháč — za dvě služby máte ještě extra slevu 500 Kč.")
+      : "";
     return base
       .replace(/\{jmeno\}/g, msgOslic(c))
       .replace(/\{cena_novi\}/g, msgCenaNovi.trim())
       .replace(/\{cena\}/g, cena || "…")
       .replace(/\{sluzba\}/g, msgSluzba.trim())
       .replace(/\{platnost\}/g, msgPlatnost.trim())
+      .replace(/\{kruhac\}/g, kruhac)
       .replace(/\{podpis\}/g, msgPodpis(tone));
   }
   // Používá šablona pro daného klienta značku {cena}? (kvůli upozornění na chybějící cenu)
@@ -2636,6 +2653,10 @@ export default function AdminPage() {
                           <input type="email" value={mail} onChange={(e) => setMsgEmailOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} placeholder="e-mail příjemce" className={`min-w-[220px] flex-1 rounded-md border px-2 py-1 text-sm bg-white ${mail ? "border-slate-300" : "border-amber-300"}`} />
                           {msgEmailOverride[c.id] !== undefined && <button type="button" onClick={() => setMsgEmailOverride((prev) => { const n = { ...prev }; delete n[c.id]; return n; })} className="font-semibold text-slate-500 hover:underline">zpět z faktur</button>}
                           <span className="rounded-full bg-white px-2 py-0.5 border border-slate-200">{tone} · {(msgPrice[c.id] ?? "").trim() || "—"} Kč</span>
+                          <label className="flex items-center gap-1 rounded-full bg-white px-2 py-0.5 border border-slate-200 cursor-pointer" title="Chodí i na kruháč → přidá větu o extra slevě 500 Kč">
+                            <input type="checkbox" checked={isKruhac(c)} onChange={(e) => setMsgKruhac((prev) => ({ ...prev, [c.id]: e.target.checked }))} />
+                            i kruháč (sleva 500)
+                          </label>
                           {msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim() && <span className="font-semibold text-amber-600">⚠ chybí cena</span>}
                         </div>
                         <div className="grid gap-3 lg:grid-cols-2">
