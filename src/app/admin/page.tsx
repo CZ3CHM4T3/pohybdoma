@@ -111,7 +111,7 @@ Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i všechno ostatní zůstává při starém. Kdyby Ti k tomu něco vrtalo hlavou, klidně se ozvi.
 
-A ještě jedna příjemná věc do budoucna: během roku se chci pustit do natáčení videí. Jako stálý klient dostaneš vlastní profil (pošlu Ti na něj QR kód), kde budeš mít všechna videa z našich lekcí přehledně na jednom místě — a až projekt spustím s prvními videi, budeš ho mít v rámci členství VIP prakticky zadarmo. Chci být upřímný: vzniká to postupně a po vlnách, nebude to hned, ale tím směrem jdu.
+A ještě jedna příjemná věc do budoucna: během roku začnu natáčet videa pro svůj online projekt POHYB DOMA. Zatím tam žádná nejsou, ale videa, která spolu uděláme na hodinách, si pak budeš moct volně prohlížet na svém profilu (pošlu Ti na něj QR kód) — klidně i v telefonu, když si web uložíš jako apku. A protože je to můj online projekt, budeš ho mít jako stálý klient v rámci členství zadarmo. Vznikat to bude pomalu a po vlnách, protože jsem teď hodně pracovně vytížený, ale budu se snažit, aby to šlo co nejrychleji.
 
 {podpis}`;
 const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji za naši spolupráci. Zároveň Vám chci dát vědět o jedné změně od ledna.
@@ -122,12 +122,12 @@ Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i vše ostatní zůstává při starém. Kdyby Vám k tomu něco vrtalo hlavou, klidně se ozvěte.
 
-A ještě jedna příjemná věc do budoucna: během roku se chci pustit do natáčení videí. Jako stálý klient dostanete vlastní profil (pošlu Vám na něj QR kód), kde budete mít všechna videa z našich lekcí přehledně na jednom místě — a až projekt spustím s prvními videi, budete ho mít v rámci členství VIP prakticky zadarmo. Chci být upřímný: vzniká to postupně a po vlnách, nebude to hned, ale tím směrem jdu.
+A ještě jedna příjemná věc do budoucna: během roku začnu natáčet videa pro svůj online projekt POHYB DOMA. Zatím tam žádná nejsou, ale videa, která spolu uděláme na hodinách, si pak budete moct volně prohlížet na svém profilu (pošlu Vám na něj QR kód) — klidně i v telefonu, když si web uložíte jako apku. A protože je to můj online projekt, budete ho mít jako stálý klient v rámci členství zadarmo. Vznikat to bude pomalu a po vlnách, protože jsem teď hodně pracovně vytížený, ale budu se snažit, aby to šlo co nejrychleji.
 
 {podpis}`;
 // Verze výchozího textu – zvyš při každé změně MSG_DEFAULT_*, ať se uložená stará šablona
 // v prohlížeči ignoruje (ceny a úpravy u klientů zůstávají).
-const MSG_DRAFT_VERSION = 3;
+const MSG_DRAFT_VERSION = 4;
 // Proměnné nabízené v editoru (klikací značky).
 const MSG_VARS: { token: string; label: string }[] = [
   { token: "{jmeno}", label: "Jméno" },
