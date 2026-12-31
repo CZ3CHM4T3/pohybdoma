@@ -240,7 +240,7 @@ type RecurringRow = {
   until?: string | null;
 };
 type RecurringBreak = { id: string; start_date: string; end_date: string; label: string | null };
-type ServiceCatalog = { key: string; label: string; unit: string; intro_term: string | null; price: number; bill_mode: string; active: boolean; position: number };
+type ServiceCatalog = { key: string; label: string; admin_label?: string | null; unit: string; intro_term: string | null; price: number; bill_mode: string; active: boolean; position: number };
 type ClientPrice = { client_name: string; service_key: string; price: number };
 type PriceChange = { service_key: string; from_date: string; price: number };
 type ClientRow = { id: string; name: string; email: string | null; note: string | null; bill_group: string | null; tone?: string | null; oslic?: string | null };
@@ -268,6 +268,12 @@ const CAT_COLORS: Record<string, string> = {
 const CAT_LABELS: Record<string, string> = {
   msgem: "MS GEM", tenis: "Příprava tenistů", skolka: "Tenis s EMESKOU (MŠ)", krouzek: "Kroužek", kruhac: "Kruhový trénink", jine: "Jiné",
 };
+// Tři cenové úrovně individuální lekce (service_key u pravidelných lekcí).
+const IND_LEVELS = [
+  { key: "fitness",    short: "Nový",           label: "Individuální lekce – nový klient",            hint: "kotva 1500 od 1/2027" },
+  { key: "ind_staly",  short: "Stálý",          label: "Individuální lekce – stálý klient",           hint: "1200 od 1/2027" },
+  { key: "ind_kruhac", short: "Stálý + kruháč", label: "Individuální lekce – stálý klient + kruháč",  hint: "1000 od 1/2027" },
+] as const;
 type ReviewRow = {
   id: string;
   author_name: string;
@@ -366,6 +372,9 @@ export default function AdminPage() {
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const zpravyLoaded = useRef(false);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
+  const [inviteBusy, setInviteBusy] = useState<string | null>(null); // id klienta, pro kterého se právě chystá pozvánka
+  const [invite, setInvite] = useState<{ name: string; url: string; qr: string } | null>(null); // otevřený QR modal
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
   const [editRecId, setEditRecId] = useState<string | null>(null);
@@ -1061,6 +1070,24 @@ export default function AdminPage() {
     input.click();
   }
 
+  // ── QR pozvánka pro klienta (propojí účet s kartou + VIP napořád) ──
+  async function makeInvite(client: ClientRow) {
+    try {
+      setInviteBusy(client.id);
+      const { data, error } = await supabase.rpc("create_client_invite", { p_client_id: client.id });
+      if (error || !data) throw new Error(error?.message || "Pozvánku se nepodařilo vytvořit (spustil jsi client_invites.sql?).");
+      const url = `${window.location.origin}/pozvanka/${data}`;
+      let qr = "";
+      try { qr = await QRCode.toDataURL(url, { margin: 1, width: 320, color: { dark: "#062A6B", light: "#ffffff" } }); } catch { /* QR nepovinné */ }
+      setInviteCopied(false);
+      setInvite({ name: client.name, url, qr });
+    } catch (e) {
+      window.alert((e as Error).message || "Chyba při vytváření pozvánky.");
+    } finally {
+      setInviteBusy(null);
+    }
+  }
+
   // ── Stálí klienti (opakované lekce) ──
   async function addRecurring() {
     if (!recClient.trim()) { setError("Vyber klienta z kartotéky."); return; }
@@ -1277,6 +1304,41 @@ export default function AdminPage() {
     const { error } = await supabase.from("service_price_history").delete().eq("service_key", service).eq("from_date", fromDate);
     if (error) { setError("Smazání změny ceny selhalo: " + error.message); return; }
     setPriceHistory((list) => list.filter((p) => !(p.service_key === service && p.from_date === fromDate)));
+  }
+
+  // ── Cenové úrovně individuální lekce ────────────────────────────────────────
+  // Úroveň klienta = jakou značku (service_key) nesou jeho PRAVIDELNÉ individuální lekce.
+  function isIndividualKey(key: string | null | undefined) {
+    return IND_LEVELS.some((l) => l.key === (key || "fitness"));
+  }
+  // Přeřadí všechny individuální pravidelné lekce daného klienta do zvolené úrovně.
+  async function setClientLevel(clientName: string, levelKey: string) {
+    setError(null);
+    const ids = recurring.filter((r) => r.client_name === clientName && isIndividualKey(r.service_key)).map((r) => r.id);
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("recurring_lessons").update({ service_key: levelKey }).in("id", ids);
+    if (error) { setError("Přeřazení úrovně selhalo (spustil jsi cenik_individualy_2027.sql?): " + error.message); return; }
+    setRecurring((list) => list.map((r) => (ids.includes(r.id) ? { ...r, service_key: levelKey } : r)));
+  }
+  // Předvyplnění úrovní podle doporučení (kruháč jmenovitě, zbytek stálý, Anička vynechaná).
+  async function prefillLevels() {
+    const KRUHAC = ["holcová", "tajtlová", "krčová", "nováková", "palleta"];
+    const indClients = Array.from(new Set(
+      recurring.filter((r) => isIndividualKey(r.service_key) && r.client_name?.trim()).map((r) => r.client_name)
+    ));
+    const norm = (s: string) => s.toLowerCase();
+    const toKruhac = indClients.filter((n) => KRUHAC.some((k) => norm(n).includes(k)));
+    const skipAnicka = indClients.filter((n) => norm(n).includes("anič") || norm(n).includes("anic"));
+    const toStaly = indClients.filter((n) => !toKruhac.includes(n) && !skipAnicka.includes(n));
+    const msg =
+      `Předvyplnit úrovně individuálů?\n\n` +
+      `• STÁLÝ (1200): ${toStaly.length ? toStaly.join(", ") : "nikdo"}\n\n` +
+      `• STÁLÝ + KRUHÁČ (1000): ${toKruhac.length ? toKruhac.join(", ") : "nikdo"}\n\n` +
+      (skipAnicka.length ? `Vynechávám (nastav zvlášť): ${skipAnicka.join(", ")}\n\n` : "") +
+      `Ceny naskočí samy od 1. 1. 2027. Pokračovat?`;
+    if (!window.confirm(msg)) return;
+    for (const n of toKruhac) await setClientLevel(n, "ind_kruhac");
+    for (const n of toStaly) await setClientLevel(n, "ind_staly");
   }
   // Vygenerování faktur za měsíc – pro každého plátce (skupinu), který ještě fakturu nemá
   async function generateInvoices(month: string, groups: { payer: string; lines: { date: string; what: string; amount: number }[]; total: number; intro?: string }[]) {
@@ -3240,11 +3302,44 @@ export default function AdminPage() {
                       className="w-16 rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px] text-brand-dark placeholder:text-gray-300"
                     />
                     <button type="button" onClick={() => pickClientVideo(c)} disabled={vidUploading === c.id} title="Nahrát osobní video (galerie / kamera)" className="text-brand-blue hover:text-brand-dark disabled:opacity-40">{vidUploading === c.id ? "⏳" : "📹"}</button>
+                    <button type="button" onClick={() => makeInvite(c)} disabled={inviteBusy === c.id} title="QR pozvánka (propojí účet + VIP)" className="text-brand-blue hover:text-brand-dark disabled:opacity-40">{inviteBusy === c.id ? "⏳" : "🔗"}</button>
                     <button type="button" onClick={() => deleteClient(c.id)} title="Smazat z kartotéky" className="text-gray-300 hover:text-red-500">×</button>
                   </span>
                 );
               })}
             </div>
+          )}
+          {clients.length > 0 && (
+            <p className="-mt-4 mb-6 text-[11px] text-gray-400">📹 = nahrát osobní video · 🔗 = QR pozvánka (klient se přes ni propojí s účtem a dostane VIP)</p>
+          )}
+
+          {/* QR pozvánka – modal */}
+          {invite && mounted && createPortal(
+            <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/50 p-4" onClick={() => setInvite(null)}>
+              <div className="my-8 w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-lg font-semibold text-brand-dark">Pozvánka pro {invite.name}</h3>
+                <p className="mt-1 mb-4 text-xs text-gray-500">
+                  Pošli klientovi QR nebo odkaz. Po přihlášení se mu účet propojí s kartou a dostane <strong>VIP napořád</strong>.
+                </p>
+                {invite.qr
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={invite.qr} alt="QR pozvánka" width={240} height={240} className="mx-auto h-60 w-60 rounded-xl border border-gray-100" />
+                  : <p className="text-sm text-gray-400">QR se nepodařilo vytvořit, použij odkaz níže.</p>}
+                <div className="mt-4 break-all rounded-lg bg-gray-50 px-3 py-2 text-left text-xs text-gray-600">{invite.url}</div>
+                <div className="mt-4 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => { try { await navigator.clipboard.writeText(invite.url); setInviteCopied(true); } catch { setInviteCopied(false); } }}
+                    className="rounded-lg bg-brand-dark px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+                  >
+                    {inviteCopied ? "Odkaz zkopírován ✓" : "Zkopírovat odkaz"}
+                  </button>
+                  <button type="button" onClick={() => setInvite(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-brand-dark hover:bg-gray-50">Zavřít</button>
+                </div>
+                <p className="mt-3 text-[11px] text-gray-400">Vygenerováním nové pozvánky se starý odkaz zneplatní.</p>
+              </div>
+            </div>,
+            document.body
           )}
 
           {/* Pravidelné lekce */}
@@ -6001,7 +6096,10 @@ export default function AdminPage() {
                   <div className="space-y-2">
                     {serviceCatalog.map((s) => (
                       <div key={s.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-gray-100 p-3 sm:grid-cols-[1.4fr_1fr_0.8fr_0.9fr_auto] sm:items-center">
-                        <input type="text" defaultValue={s.label} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== s.label) saveCatalogField(s.key, { label: v }); }} className="rounded-md border border-gray-200 px-2 py-1.5 text-sm font-semibold" />
+                        <div>
+                          <input type="text" defaultValue={s.admin_label ?? s.label} onBlur={(e) => { const v = e.target.value.trim(); const cur = s.admin_label ?? s.label; if (v && v !== cur) saveCatalogField(s.key, s.admin_label != null ? { admin_label: v } : { label: v }); }} className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm font-semibold" />
+                          {s.admin_label != null && <p className="mt-0.5 text-[10px] text-gray-400">na faktuře: {s.label}</p>}
+                        </div>
                         <input type="text" defaultValue={s.intro_term ?? ""} placeholder="výraz do věty" title="Jak se služba napíše v úvodní větě (např. 'fitness tréninky')" onBlur={(e) => { const v = e.target.value.trim(); if (v !== (s.intro_term ?? "")) saveCatalogField(s.key, { intro_term: v }); }} className="rounded-md border border-gray-200 px-2 py-1.5 text-sm" />
                         <div className="flex items-center gap-1">
                           <input type="number" defaultValue={s.price} onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== s.price) saveCatalogField(s.key, { price: v }); }} className="w-20 rounded-md border border-gray-200 px-2 py-1.5 text-sm" />
@@ -6036,12 +6134,58 @@ export default function AdminPage() {
                   </div>
                 </div>
 
+                {/* Kdo je v které úrovni individuální lekce */}
+                {(() => {
+                  const indNames = (key: string) => Array.from(new Set(
+                    recurring.filter((r) => (r.service_key || "fitness") === key && r.client_name?.trim()).map((r) => r.client_name)
+                  )).sort((a, b) => a.localeCompare(b, "cs"));
+                  return (
+                    <div className="rounded-xl border border-brand-blue/20 bg-brand-light/40 p-4">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-brand-dark">Kdo je v které úrovni</p>
+                        <button type="button" onClick={prefillLevels} className="rounded-md bg-brand-dark px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90">✨ Předvyplnit podle doporučení</button>
+                      </div>
+                      <p className="mb-3 text-[11px] text-gray-500">Zařazení mění cenu u <strong>pravidelných</strong> individuálních lekcí daného klienta. Nový klient = výchozí (1500). Ceny naskočí samy od 1. 1. 2027. Aničku (zdarma) a jednorázové slevy řeš dole v „Individuální ceny".</p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {IND_LEVELS.map((lvl) => {
+                          const names = indNames(lvl.key);
+                          return (
+                            <div key={lvl.key} className="rounded-lg border border-gray-100 bg-white p-3">
+                              <p className="text-sm font-semibold text-brand-dark">{lvl.short}</p>
+                              <p className="mb-2 text-[11px] text-gray-400">{lvl.hint}</p>
+                              {names.length === 0 ? (
+                                <p className="text-[11px] text-gray-400">Zatím nikdo.</p>
+                              ) : (
+                                <ul className="space-y-1.5">
+                                  {names.map((nm) => (
+                                    <li key={nm} className="flex items-center justify-between gap-1.5 text-xs">
+                                      <span className="min-w-0 flex-1 truncate text-brand-dark">{nm}</span>
+                                      <select
+                                        value={lvl.key}
+                                        onChange={(e) => { if (e.target.value !== lvl.key) setClientLevel(nm, e.target.value); }}
+                                        className="shrink-0 rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px]"
+                                        title="Přeřadit do jiné úrovně"
+                                      >
+                                        {IND_LEVELS.map((o) => <option key={o.key} value={o.key}>{o.short}</option>)}
+                                      </select>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Individuální ceny (slevy) */}
                 <div>
                   <p className="mb-1 text-xs font-bold uppercase tracking-wide text-gray-400">Individuální ceny (slevy)</p>
                   <p className="text-sm text-gray-500 mb-3">Vyber službu a nastav cenu konkrétnímu člověku. Prázdné pole = platí ceníková cena{curSvc ? ` (${curSvc.price} Kč)` : ""}.</p>
                   <select value={cenikSvc} onChange={(e) => setCenikSvc(e.target.value)} className="mb-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm min-w-[220px]">
-                    {serviceCatalog.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                    {serviceCatalog.map((s) => <option key={s.key} value={s.key}>{s.admin_label ?? s.label}</option>)}
                   </select>
 
                   {/* Změny ceny v čase (od data) */}

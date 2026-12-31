@@ -14,6 +14,7 @@ const PUBLIC_PATHS = [
   "/obnova-hesla",
   "/vstup",
   "/auth",
+  "/pozvanka",
   // právní stránky
   "/gdpr",
   "/obchodni-podminky",

@@ -13,7 +13,7 @@ export const READY_PATHS = ["/rezervace", "/recenze", "/o-mne", "/kontakt", "/pr
 const ALWAYS_PATHS = [
   "/ucet", "/obnova-hesla", "/auth", "/vstup",
   "/gdpr", "/obchodni-podminky", "/zdravotni-upozorneni",
-  "/admin", "/api", "/brzy", "/faktura",
+  "/admin", "/api", "/brzy", "/faktura", "/pozvanka",
 ];
 
 function hit(list: string[], p: string): boolean {
