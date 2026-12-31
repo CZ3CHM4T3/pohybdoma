@@ -103,18 +103,22 @@ function escHtml(s: string): string {
   return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 // Výchozí znění e-mailu o zdražení – verze tykání a vykání.
-const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že spolu cvičíme. Chci Ti s předstihem dát vědět o jedné změně od ledna.
+const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že spolu cvičíme. Chci Ti dát vědět o jedné změně od ledna.
 
-Od ledna 2027 bude cena za {sluzba} {cena} Kč/h. V okolí se srovnatelné lekce běžně pohybují mezi 800–2000 Kč a tahle cena líp odpovídá tomu, co spolu děláme.
+Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Všechno ostatní zůstává při starém — časy i naše spolupráce. Díky, že jsme spolu.
+Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí {cena} Kč/h.
+
+Časy i všechno ostatní zůstává při starém. Díky, že jsme spolu.
 
 {podpis}`;
-const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji, že spolu cvičíme. Chci Vám s předstihem dát vědět o jedné změně od ledna.
+const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji, že spolu cvičíme. Chci Vám dát vědět o jedné změně od ledna.
 
-Od ledna 2027 bude cena za {sluzba} {cena} Kč/h. V okolí se srovnatelné lekce běžně pohybují mezi 800–2000 Kč a tahle cena líp odpovídá tomu, co spolu děláme.
+Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Vše ostatní zůstává při starém — časy i naše spolupráce. Děkuji za důvěru.
+Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí {cena} Kč/h.
+
+Časy i vše ostatní zůstává při starém. Děkuji za důvěru.
 
 {podpis}`;
 // Proměnné nabízené v editoru (klikací značky).
