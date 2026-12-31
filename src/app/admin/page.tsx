@@ -360,6 +360,9 @@ export default function AdminPage() {
   const [msgBusy, setMsgBusy] = useState(false);
   const [msgStatus, setMsgStatus] = useState<{ kind: "info" | "ok" | "err"; text: string } | null>(null);
   const [msgSent, setMsgSent] = useState<Record<string, number>>({}); // id klienta → čas posledního úspěšného odeslání (ms)
+  type DelivRow = { status: string | null; last_subject: string | null; delivered_at: string | null; opened_at: string | null; bounced_at: string | null };
+  const [msgDelivery, setMsgDelivery] = useState<Record<string, DelivRow>>({}); // lowercase e-mail → stav doručení z webhooků
+  const [msgDelivBusy, setMsgDelivBusy] = useState(false);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const zpravyLoaded = useRef(false);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
@@ -1718,6 +1721,23 @@ export default function AdminPage() {
   </table>
 </div>`.trim();
   }
+  // Načte stavy doručení z webhooků (tabulka email_delivery) a naindexuje podle e-mailu.
+  const loadMsgDelivery = useCallback(async () => {
+    setMsgDelivBusy(true);
+    try {
+      const { data, error } = await supabase.from("email_delivery").select("email, status, last_subject, delivered_at, opened_at, bounced_at");
+      if (!error && Array.isArray(data)) {
+        const map: Record<string, DelivRow> = {};
+        for (const r of data as (DelivRow & { email: string })[]) {
+          if (r.email) map[r.email.toLowerCase()] = { status: r.status, last_subject: r.last_subject, delivered_at: r.delivered_at, opened_at: r.opened_at, bounced_at: r.bounced_at };
+        }
+        setMsgDelivery(map);
+      }
+    } finally { setMsgDelivBusy(false); }
+  }, []);
+  // Při otevření záložky Zprávy načti stavy doručení.
+  useEffect(() => { if (tab === "zpravy") loadMsgDelivery(); }, [tab, loadMsgDelivery]);
+
   // Příjemci: vybraní klienti, kterým umíme zjistit e-mail (vlastní nebo z faktur).
   function msgRecipients(): ClientRow[] {
     return clients.filter((c) => msgTo.has(c.id) && emailOf(c));
@@ -2671,6 +2691,7 @@ export default function AdminPage() {
                 <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => emailOf(c) && c.tone === "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen ty</button>
                 <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => emailOf(c) && c.tone !== "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen vy</button>
                 <button type="button" onClick={() => setMsgTo(new Set())} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Zrušit výběr</button>
+                <button type="button" onClick={loadMsgDelivery} disabled={msgDelivBusy} className="rounded-md border border-emerald-300 px-2 py-1 font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">{msgDelivBusy ? "Načítám…" : "↻ Načíst doručení"}</button>
               </div>
             </div>
             <div className="rounded-lg border border-slate-100 divide-y divide-slate-100">
@@ -2683,6 +2704,7 @@ export default function AdminPage() {
                 const text = edited ? msgOverride[c.id] : msgFill(c);
                 const sentAt = msgSent[c.id];
                 const sentFmt = sentAt ? new Date(sentAt).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
+                const deliv = mail ? msgDelivery[mail.toLowerCase()] : undefined;
                 return (
                   <div key={c.id}>
                     <div className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${mail ? "" : "opacity-60"} ${open ? "bg-sky-50" : ""}`}>
@@ -2692,6 +2714,9 @@ export default function AdminPage() {
                         <span className="text-xs text-slate-400">{mail || "bez e-mailu"}</span>
                       </button>
                       {sentFmt && <span title={`Odesláno ${sentFmt}`} className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">✓ odesláno {sentFmt}</span>}
+                      {deliv?.bounced_at && <span title="E-mail se vrátil (nedoručen)" className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 whitespace-nowrap">⚠ nedoručeno</span>}
+                      {!deliv?.bounced_at && deliv?.status === "complained" && <span title="Příjemce označil jako spam" className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 whitespace-nowrap">⚠ spam</span>}
+                      {!deliv?.bounced_at && deliv?.delivered_at && <span title={`Doručeno ${new Date(deliv.delivered_at).toLocaleString("cs-CZ")}`} className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 whitespace-nowrap">✓✓ doručeno{deliv.opened_at ? " · 👁 otevřeno" : ""}</span>}
                       <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
                         <button type="button" onClick={() => setClientTone(c.id, "ty")} className={`px-2 py-0.5 font-semibold ${tone === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>ty</button>
                         <button type="button" onClick={() => setClientTone(c.id, "vy")} className={`px-2 py-0.5 font-semibold ${tone === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>vy</button>

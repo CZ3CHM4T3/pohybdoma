@@ -39,6 +39,25 @@ export async function POST(req: NextRequest) {
   const type: string = evt?.type || "";
   const data = evt?.data || {};
 
+  // --- Obecný stav doručení (Zprávy): párujeme přes e-mail příjemce. ---
+  const toRaw = Array.isArray(data.to) ? data.to[0] : (typeof data.to === "string" ? data.to : (data.email || ""));
+  const toEmail = String(toRaw || "").toLowerCase().trim();
+  if (toEmail) {
+    const nowIso = new Date().toISOString();
+    const row: Record<string, any> = { email: toEmail, updated_at: nowIso };
+    if (type === "email.sent") { row.status = "sent"; row.delivered_at = null; row.opened_at = null; row.bounced_at = null; if (typeof data.subject === "string") row.last_subject = data.subject; }
+    else if (type === "email.delivered") { row.status = "delivered"; row.delivered_at = nowIso; }
+    else if (type === "email.bounced") { row.status = "bounced"; row.bounced_at = nowIso; }
+    else if (type === "email.complained") { row.status = "complained"; }
+    else if (type === "email.opened") { row.opened_at = nowIso; }
+    if (row.status || row.delivered_at || row.opened_at || row.bounced_at) {
+      try {
+        const adminDeliv = createAdminClient();
+        await adminDeliv.from("email_delivery").upsert(row, { onConflict: "email" });
+      } catch { /* tabulka nemusí existovat / neblokuj zbytek */ }
+    }
+  }
+
   // Číslo faktury: primárně ze značky (tag invoice), jinak z předmětu „(č. 20260163)".
   let number: number | null = null;
   const tags = Array.isArray(data.tags) ? data.tags
