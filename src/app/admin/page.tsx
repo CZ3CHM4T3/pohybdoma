@@ -358,6 +358,8 @@ export default function AdminPage() {
   const [msgOpenId, setMsgOpenId] = useState<string | null>(null);
   const [msgActive, setMsgActive] = useState<"ty" | "vy">("ty");
   const [msgBusy, setMsgBusy] = useState(false);
+  const [msgStatus, setMsgStatus] = useState<{ kind: "info" | "ok" | "err"; text: string } | null>(null);
+  const [msgSent, setMsgSent] = useState<Record<string, number>>({}); // id klienta → čas posledního úspěšného odeslání (ms)
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const zpravyLoaded = useRef(false);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
@@ -506,6 +508,7 @@ export default function AdminPage() {
         if (d.override && typeof d.override === "object") setMsgOverride(d.override);
         if (d.emailOverride && typeof d.emailOverride === "object") setMsgEmailOverride(d.emailOverride);
         if (d.kruhac && typeof d.kruhac === "object") setMsgKruhac(d.kruhac);
+        if (d.sent && typeof d.sent === "object") setMsgSent(d.sent);
         if (Array.isArray(d.to)) setMsgTo(new Set(d.to as string[]));
       }
     } catch { /* ignore */ }
@@ -519,10 +522,10 @@ export default function AdminPage() {
         header: msgHeader, headerTitle: msgHeaderTitle, sluzba: msgSluzba,
         cenaNovi: msgCenaNovi, platnost: msgPlatnost,
         price: msgPrice, override: msgOverride, emailOverride: msgEmailOverride,
-        kruhac: msgKruhac, to: Array.from(msgTo),
+        kruhac: msgKruhac, sent: msgSent, to: Array.from(msgTo),
       }));
     } catch { /* ignore */ }
-  }, [msgSubject, msgBodyTy, msgBodyVy, msgHeader, msgHeaderTitle, msgSluzba, msgCenaNovi, msgPlatnost, msgPrice, msgOverride, msgEmailOverride, msgKruhac, msgTo]);
+  }, [msgSubject, msgBodyTy, msgBodyVy, msgHeader, msgHeaderTitle, msgSluzba, msgCenaNovi, msgPlatnost, msgPrice, msgOverride, msgEmailOverride, msgKruhac, msgSent, msgTo]);
 
   // Produkty (editace dlaždic na /produkty)
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -1726,38 +1729,39 @@ export default function AdminPage() {
     const { error } = await supabase.rpc("admin_send_email", {
       p_to: to, p_subject: msgSubject.trim(), p_html: msgEmailHtml(c),
     });
-    if (error) { setError(`Zpráva pro ${c.name} selhala: ` + error.message); return false; }
+    if (error) { setMsgStatus({ kind: "err", text: `❌ Zpráva pro ${c.name} selhala: ${error.message}` }); return false; }
+    setMsgSent((m) => ({ ...m, [c.id]: Date.now() }));
     return true;
   }
   // Pošle jednu zprávu z náhledové karty (s potvrzením).
   async function sendMsgTo(c: ClientRow) {
     if (msgBusy) return;
-    if (!msgSubject.trim()) { setError("Doplň předmět e-mailu."); return; }
+    if (!msgSubject.trim()) { setMsgStatus({ kind: "err", text: "Doplň předmět e-mailu." }); return; }
     const to = emailOf(c);
-    if (!to) { setError(`${c.name} nemá e-mail (ani ve fakturách).`); return; }
+    if (!to) { setMsgStatus({ kind: "err", text: `${c.name} nemá e-mail (ani ve fakturách).` }); return; }
     if (!confirm(`Poslat zprávu klientovi ${c.name} (${to})?`)) return;
-    setMsgBusy(true); setError(null);
+    setMsgBusy(true); setMsgStatus({ kind: "info", text: `Odesílám na ${c.name}…` });
     try {
       const ok = await sendOneMsg(c);
-      if (ok) setError(`✅ Zpráva odeslána na ${c.name} (${to}).`);
+      if (ok) setMsgStatus({ kind: "ok", text: `✅ Odesláno na ${c.name} (${to}).` });
     } finally { setMsgBusy(false); }
   }
   // Hromadné rozeslání vybraným – 1s prodleva, 1 opakování při chybě, výpis co neprošlo.
   async function sendAllMsg() {
     if (msgBusy) return;
-    if (!msgSubject.trim()) { setError("Doplň předmět e-mailu."); return; }
+    if (!msgSubject.trim()) { setMsgStatus({ kind: "err", text: "Doplň předmět e-mailu." }); return; }
     const targets = msgRecipients();
-    if (!targets.length) { setError("Nikdo vybraný (nebo vybraní nemají e-mail)."); return; }
+    if (!targets.length) { setMsgStatus({ kind: "err", text: "Nikdo vybraný (nebo vybraní nemají e-mail)." }); return; }
     const missing = targets.filter((c) => msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim());
     if (missing.length && !confirm(`U ${missing.length} lidí chybí cena ({cena}): ${missing.map((c) => c.name).join(", ")}.\nOdeslat i tak?`)) return;
     if (!confirm(`Odeslat ${targets.length} ${targets.length === 1 ? "zprávu" : "zpráv"}?\nPředmět: „${msgSubject.trim()}"`)) return;
-    setMsgBusy(true); setError(null);
+    setMsgBusy(true);
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     try {
       let ok = 0;
       const failed: string[] = [];
       for (let i = 0; i < targets.length; i++) {
-        setError(`Odesílám ${i + 1}/${targets.length}…`);
+        setMsgStatus({ kind: "info", text: `Odesílám ${i + 1}/${targets.length}… (${targets[i].name})` });
         let sent = false;
         for (let attempt = 1; attempt <= 2 && !sent; attempt++) {
           sent = await sendOneMsg(targets[i]);
@@ -1766,9 +1770,9 @@ export default function AdminPage() {
         if (sent) ok++; else failed.push(targets[i].name);
         if (i < targets.length - 1) await sleep(1000);
       }
-      let msg = `Hotovo – odesláno ${ok} z ${targets.length}.`;
+      let msg = `✅ Hotovo – odesláno ${ok} z ${targets.length}.`;
       if (failed.length) msg += `  ⚠️ NEODESLÁNO: ${failed.join(", ")} — zkus u nich „Poslat".`;
-      setError(msg);
+      setMsgStatus({ kind: failed.length ? "err" : "ok", text: msg });
     } finally { setMsgBusy(false); }
   }
   // Přepnutí „zaplaceno" na faktuře
@@ -2677,6 +2681,8 @@ export default function AdminPage() {
                 const open = msgOpenId === c.id;
                 const edited = msgOverride[c.id] !== undefined;
                 const text = edited ? msgOverride[c.id] : msgFill(c);
+                const sentAt = msgSent[c.id];
+                const sentFmt = sentAt ? new Date(sentAt).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
                 return (
                   <div key={c.id}>
                     <div className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${mail ? "" : "opacity-60"} ${open ? "bg-sky-50" : ""}`}>
@@ -2685,6 +2691,7 @@ export default function AdminPage() {
                         <span className="font-medium text-slate-700">{c.name}</span>
                         <span className="text-xs text-slate-400">{mail || "bez e-mailu"}</span>
                       </button>
+                      {sentFmt && <span title={`Odesláno ${sentFmt}`} className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">✓ odesláno {sentFmt}</span>}
                       <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
                         <button type="button" onClick={() => setClientTone(c.id, "ty")} className={`px-2 py-0.5 font-semibold ${tone === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>ty</button>
                         <button type="button" onClick={() => setClientTone(c.id, "vy")} className={`px-2 py-0.5 font-semibold ${tone === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>vy</button>
@@ -2723,8 +2730,14 @@ export default function AdminPage() {
                             </div>
                           </div>
                         </div>
-                        <div className="mt-3">
-                          <button type="button" disabled={msgBusy || !mail} onClick={() => sendMsgTo(c)} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"><Send className="h-3.5 w-3.5" />Poslat {c.name}</button>
+                        <div className="mt-3 space-y-2">
+                          {msgStatus && (
+                            <div className={`rounded-lg px-3 py-2 text-sm font-medium ${msgStatus.kind === "ok" ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : msgStatus.kind === "err" ? "border border-red-200 bg-red-50 text-red-700" : "border border-sky-200 bg-sky-50 text-sky-700"}`}>{msgStatus.text}</div>
+                          )}
+                          <div className="flex items-center gap-3">
+                            <button type="button" disabled={msgBusy || !mail} onClick={() => sendMsgTo(c)} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"><Send className="h-3.5 w-3.5" />{sentFmt ? `Poslat znovu ${c.name}` : `Poslat ${c.name}`}</button>
+                            {sentFmt && <span className="text-xs font-semibold text-emerald-600">✓ naposledy odesláno {sentFmt}</span>}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -2807,6 +2820,9 @@ export default function AdminPage() {
           </div>
 
           {/* Odeslat vše */}
+          {msgStatus && (
+            <div className={`mb-3 rounded-lg px-3 py-2 text-sm font-medium ${msgStatus.kind === "ok" ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : msgStatus.kind === "err" ? "border border-red-200 bg-red-50 text-red-700" : "border border-sky-200 bg-sky-50 text-sky-700"}`}>{msgStatus.text}</div>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={msgBusy} onClick={sendAllMsg} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">
               <Send className="h-4 w-4" />{msgBusy ? "Odesílám…" : `Odeslat vše (${msgRecipients().length})`}
