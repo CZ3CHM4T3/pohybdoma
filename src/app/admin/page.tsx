@@ -103,7 +103,7 @@ function escHtml(s: string): string {
   return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 // Výchozí znění e-mailu o zdražení – verze tykání a vykání.
-const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že spolu cvičíme. Chci Ti dát vědět o jedné změně od ledna.
+const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky za naši spolupráci. Zároveň Ti chci dát vědět o jedné změně od ledna.
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
@@ -112,7 +112,7 @@ Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 Časy i všechno ostatní zůstává při starém. Kdyby Ti k tomu něco vrtalo hlavou, klidně se ozvi.
 
 {podpis}`;
-const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji, že spolu cvičíme. Chci Vám dát vědět o jedné změně od ledna.
+const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji za naši spolupráci. Zároveň Vám chci dát vědět o jedné změně od ledna.
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
