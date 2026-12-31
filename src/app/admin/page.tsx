@@ -111,6 +111,8 @@ Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i všechno ostatní zůstává při starém. Kdyby Ti k tomu něco vrtalo hlavou, klidně se ozvi.
 
+A ještě jedna příjemná věc do budoucna: během roku se chci pustit do natáčení videí. Jako stálý klient dostaneš vlastní profil (pošlu Ti na něj QR kód), kde budeš mít všechna videa z našich lekcí přehledně na jednom místě — a až projekt spustím s prvními videi, budeš ho mít v rámci členství VIP prakticky zadarmo. Chci být upřímný: vzniká to postupně a po vlnách, nebude to hned, ale tím směrem jdu.
+
 {podpis}`;
 const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a děkuji za naši spolupráci. Zároveň Vám chci dát vědět o jedné změně od ledna.
 
@@ -120,7 +122,12 @@ Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i vše ostatní zůstává při starém. Kdyby Vám k tomu něco vrtalo hlavou, klidně se ozvěte.
 
+A ještě jedna příjemná věc do budoucna: během roku se chci pustit do natáčení videí. Jako stálý klient dostanete vlastní profil (pošlu Vám na něj QR kód), kde budete mít všechna videa z našich lekcí přehledně na jednom místě — a až projekt spustím s prvními videi, budete ho mít v rámci členství VIP prakticky zadarmo. Chci být upřímný: vzniká to postupně a po vlnách, nebude to hned, ale tím směrem jdu.
+
 {podpis}`;
+// Verze výchozího textu – zvyš při každé změně MSG_DEFAULT_*, ať se uložená stará šablona
+// v prohlížeči ignoruje (ceny a úpravy u klientů zůstávají).
+const MSG_DRAFT_VERSION = 3;
 // Proměnné nabízené v editoru (klikací značky).
 const MSG_VARS: { token: string; label: string }[] = [
   { token: "{jmeno}", label: "Jméno" },
@@ -486,9 +493,10 @@ export default function AdminPage() {
       const raw = localStorage.getItem("pd_zpravy_draft");
       if (raw) {
         const d = JSON.parse(raw);
+        const sameVer = d.v === MSG_DRAFT_VERSION; // stará verze šablony → nech výchozí text z kódu
         if (typeof d.subject === "string") setMsgSubject(d.subject);
-        if (typeof d.bodyTy === "string") setMsgBodyTy(d.bodyTy);
-        if (typeof d.bodyVy === "string") setMsgBodyVy(d.bodyVy);
+        if (sameVer && typeof d.bodyTy === "string") setMsgBodyTy(d.bodyTy);
+        if (sameVer && typeof d.bodyVy === "string") setMsgBodyVy(d.bodyVy);
         if (typeof d.header === "boolean") setMsgHeader(d.header);
         if (typeof d.headerTitle === "string") setMsgHeaderTitle(d.headerTitle);
         if (typeof d.sluzba === "string") setMsgSluzba(d.sluzba);
@@ -1656,11 +1664,11 @@ export default function AdminPage() {
     // Celá věta o slevě + výsledné ceně. U kruháčových (2 služby) se spojí a přidá 500 Kč dolů.
     const sleva = isKruhac(c)
       ? (tone === "ty"
-        ? `Protože ale spolu cvičíme delší dobu, máš slevu, a protože u mě chodíš i na kruháč, dávám za dvě služby ještě 500 Kč dolů — pro Tebe tak platí ${cenaTxt} Kč/h.`
-        : `Protože ale spolu cvičíme delší dobu, máte slevu, a protože u mě chodíte i na kruháč, dávám za dvě služby ještě 500 Kč dolů — pro Vás tak platí ${cenaTxt} Kč/h.`)
+        ? `Dlouhodobým klientům se ale chci odvděčit za důvěru a věrnost, a protože u mě chodíš i na kruháč, přidávám za dvě služby ještě 500 Kč dolů — pro Tebe tak platí ${cenaTxt} Kč/h.`
+        : `Dlouhodobým klientům se ale chci odvděčit za důvěru a věrnost, a protože u mě chodíte i na kruháč, přidávám za dvě služby ještě 500 Kč dolů — pro Vás tak platí ${cenaTxt} Kč/h.`)
       : (tone === "ty"
-        ? `Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí ${cenaTxt} Kč/h.`
-        : `Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí ${cenaTxt} Kč/h.`);
+        ? `Dlouhodobým klientům se ale chci odvděčit za důvěru a věrnost — pro Tebe proto platí ${cenaTxt} Kč/h.`
+        : `Dlouhodobým klientům se ale chci odvděčit za důvěru a věrnost — pro Vás proto platí ${cenaTxt} Kč/h.`);
     return base
       .replace(/\{jmeno\}/g, msgOslic(c))
       .replace(/\{cena_novi\}/g, msgCenaNovi.trim())
