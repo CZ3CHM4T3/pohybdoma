@@ -107,7 +107,7 @@ const MSG_DEFAULT_TY = `Ahoj {jmeno}, přeju Ti klidný konec roku a díky, že 
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí {cena} Kč/h.{kruhac}
+Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i všechno ostatní zůstává při starém. Kdyby Ti k tomu něco vrtalo hlavou, klidně se ozvi.
 
@@ -116,7 +116,7 @@ const MSG_DEFAULT_VY = `Dobrý den, {jmeno}, přeji Vám klidný konec roku a d�
 
 Srovnatelné lekce se v okolí běžně pohybují mezi 800 a 2000 Kč za hodinu. Po letech praxe, denního vzdělávání a při mém časovém vytížení je férové říct, že jsem svou cenu měl dlouhodobě nastavenou špatně — nízko. Zjistil jsem to až po pořádné analýze trhu. Vím, že je to větší skok, ale je to prostě dorovnání toho, co dnes nabízím.
 
-Cena individuální lekce je nově {cena_novi} Kč/h. Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí {cena} Kč/h.{kruhac}
+Cena individuální lekce je nově {cena_novi} Kč/h. {sleva}
 
 Časy i vše ostatní zůstává při starém. Kdyby Vám k tomu něco vrtalo hlavou, klidně se ozvěte.
 
@@ -128,7 +128,7 @@ const MSG_VARS: { token: string; label: string }[] = [
   { token: "{cena_novi}", label: "Cena pro nové" },
   { token: "{sluzba}", label: "Služba" },
   { token: "{platnost}", label: "Platnost" },
-  { token: "{kruhac}", label: "Kruháč (sleva 500)" },
+  { token: "{sleva}", label: "Sleva + cena" },
   { token: "{podpis}", label: "Podpis" },
 ];
 // Doplní 30 denních sloupců (i prázdné dny) z řídké série {d,n}.
@@ -1616,24 +1616,29 @@ export default function AdminPage() {
     const tone = forceTone ?? (c.tone === "ty" ? "ty" : "vy");
     const base = forceTone ? (tone === "ty" ? msgBodyTy : msgBodyVy) : (msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy));
     const cena = (msgPrice[c.id] ?? "").trim();
-    const kruhac = isKruhac(c)
+    const cenaTxt = cena || "…";
+    // Celá věta o slevě + výsledné ceně. U kruháčových (2 služby) se spojí a přidá 500 Kč dolů.
+    const sleva = isKruhac(c)
       ? (tone === "ty"
-        ? " A navíc u mě chodíš i na kruháč — za dvě služby máš ještě extra slevu 500 Kč."
-        : " A navíc u mě chodíte i na kruháč — za dvě služby máte ještě extra slevu 500 Kč.")
-      : "";
+        ? `Protože ale spolu cvičíme delší dobu, máš slevu, a protože u mě chodíš i na kruháč, dávám za dvě služby ještě 500 Kč dolů — pro Tebe tak platí ${cenaTxt} Kč/h.`
+        : `Protože ale spolu cvičíme delší dobu, máte slevu, a protože u mě chodíte i na kruháč, dávám za dvě služby ještě 500 Kč dolů — pro Vás tak platí ${cenaTxt} Kč/h.`)
+      : (tone === "ty"
+        ? `Protože ale spolu cvičíme delší dobu, máš slevu — pro Tebe platí ${cenaTxt} Kč/h.`
+        : `Protože ale spolu cvičíme delší dobu, máte slevu — pro Vás platí ${cenaTxt} Kč/h.`);
     return base
       .replace(/\{jmeno\}/g, msgOslic(c))
       .replace(/\{cena_novi\}/g, msgCenaNovi.trim())
-      .replace(/\{cena\}/g, cena || "…")
+      .replace(/\{sleva\}/g, sleva)
+      .replace(/\{cena\}/g, cenaTxt)
       .replace(/\{sluzba\}/g, msgSluzba.trim())
       .replace(/\{platnost\}/g, msgPlatnost.trim())
-      .replace(/\{kruhac\}/g, kruhac)
       .replace(/\{podpis\}/g, msgPodpis(tone));
   }
-  // Používá šablona pro daného klienta značku {cena}? (kvůli upozornění na chybějící cenu)
+  // Používá šablona pro daného klienta cenu ({cena} nebo {sleva})? (kvůli upozornění na chybějící cenu)
   function msgNeedsPrice(c: ClientRow): boolean {
     const tone = c.tone === "ty" ? "ty" : "vy";
-    return (msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy)).includes("{cena}");
+    const body = msgOverride[c.id] ?? (tone === "ty" ? msgBodyTy : msgBodyVy);
+    return body.includes("{cena}") || body.includes("{sleva}");
   }
   // Celé HTML e-mailu pro klienta (hlavička s logem + text + patička).
   function msgEmailHtml(c: ClientRow, forceTone?: "ty" | "vy"): string {
