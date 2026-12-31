@@ -1735,8 +1735,13 @@ export default function AdminPage() {
       }
     } finally { setMsgDelivBusy(false); }
   }, []);
-  // Při otevření záložky Zprávy načti stavy doručení.
-  useEffect(() => { if (tab === "zpravy") loadMsgDelivery(); }, [tab, loadMsgDelivery]);
+  // Při otevření záložky Zprávy načti stavy doručení a pak je automaticky obnovuj každých 30 s.
+  useEffect(() => {
+    if (tab !== "zpravy") return;
+    loadMsgDelivery();
+    const id = setInterval(loadMsgDelivery, 30000);
+    return () => clearInterval(id);
+  }, [tab, loadMsgDelivery]);
 
   // Příjemci: vybraní klienti, kterým umíme zjistit e-mail (vlastní nebo z faktur).
   function msgRecipients(): ClientRow[] {
