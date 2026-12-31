@@ -342,10 +342,10 @@ export default function AdminPage() {
   const [msgOverride, setMsgOverride] = useState<Record<string, string>>({});
   const [msgBulkPrice, setMsgBulkPrice] = useState("");
   const [msgPreviewId, setMsgPreviewId] = useState<string | null>(null);
+  const [msgOpenId, setMsgOpenId] = useState<string | null>(null);
   const [msgActive, setMsgActive] = useState<"ty" | "vy">("ty");
   const [msgBusy, setMsgBusy] = useState(false);
-  const taTyRef = useRef<HTMLTextAreaElement | null>(null);
-  const taVyRef = useRef<HTMLTextAreaElement | null>(null);
+  const taRef = useRef<HTMLTextAreaElement | null>(null);
   const [vidUploading, setVidUploading] = useState<string | null>(null); // id klienta, kterému se právě nahrává osobní video
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -1566,10 +1566,17 @@ export default function AdminPage() {
     const { error } = await supabase.from("clients").update({ tone }).eq("id", id);
     if (error) setError("Uložení tónu selhalo (spustil jsi SQL s clients.tone?): " + error.message);
   }
+  // E-mail klienta – vlastní, jinak automaticky z fakturačních údajů (jako ve Fakturách).
+  function emailOf(c: ClientRow): string {
+    const own = (c.email ?? "").trim();
+    if (own) return own;
+    const payer = billingMap.find((m) => m.name === c.name)?.bill_to || c.name;
+    const prof = billProfiles.find((p) => p.name === payer);
+    return (prof?.email ?? "").trim();
+  }
   // Vloží značku do právě upravovaného textu (na pozici kurzoru).
   function insertMsgVar(token: string) {
-    const ref = msgActive === "vy" ? taVyRef : taTyRef;
-    const el = ref.current;
+    const el = taRef.current;
     const cur = msgActive === "vy" ? msgBodyVy : msgBodyTy;
     const setter = msgActive === "vy" ? setMsgBodyVy : setMsgBodyTy;
     if (!el) { setter(cur + token); return; }
@@ -1631,15 +1638,16 @@ export default function AdminPage() {
   </table>
 </div>`.trim();
   }
-  // Příjemci: klienti s e-mailem (jen těm se dá poslat).
+  // Příjemci: vybraní klienti, kterým umíme zjistit e-mail (vlastní nebo z faktur).
   function msgRecipients(): ClientRow[] {
-    return clients.filter((c) => msgTo.has(c.id) && (c.email ?? "").trim());
+    return clients.filter((c) => msgTo.has(c.id) && emailOf(c));
   }
   // Pošle jednu zprávu konkrétnímu klientovi.
   async function sendOneMsg(c: ClientRow): Promise<boolean> {
-    if (!c.email) return false;
+    const to = emailOf(c);
+    if (!to) return false;
     const { error } = await supabase.rpc("admin_send_email", {
-      p_to: c.email, p_subject: msgSubject.trim(), p_html: msgEmailHtml(c),
+      p_to: to, p_subject: msgSubject.trim(), p_html: msgEmailHtml(c),
     });
     if (error) { setError(`Zpráva pro ${c.name} selhala: ` + error.message); return false; }
     return true;
@@ -1648,12 +1656,13 @@ export default function AdminPage() {
   async function sendMsgTo(c: ClientRow) {
     if (msgBusy) return;
     if (!msgSubject.trim()) { setError("Doplň předmět e-mailu."); return; }
-    if (!c.email) { setError(`${c.name} nemá e-mail.`); return; }
-    if (!confirm(`Poslat zprávu klientovi ${c.name} (${c.email})?`)) return;
+    const to = emailOf(c);
+    if (!to) { setError(`${c.name} nemá e-mail (ani ve fakturách).`); return; }
+    if (!confirm(`Poslat zprávu klientovi ${c.name} (${to})?`)) return;
     setMsgBusy(true); setError(null);
     try {
       const ok = await sendOneMsg(c);
-      if (ok) setError(`✅ Zpráva odeslána na ${c.name} (${c.email}).`);
+      if (ok) setError(`✅ Zpráva odeslána na ${c.name} (${to}).`);
     } finally { setMsgBusy(false); }
   }
   // Hromadné rozeslání vybraným – 1s prodleva, 1 opakování při chybě, výpis co neprošlo.
@@ -2567,42 +2576,70 @@ export default function AdminPage() {
             <h2 className="text-lg font-semibold text-brand-dark">Zprávy klientům</h2>
           </div>
           <p className="text-sm text-gray-500 mb-5">
-            Napiš jednou, rozešli všem — každému po svém (jméno, cena, tón ty/vy). Před odesláním vidíš náhled u každého a text můžeš doladit. Odděleno od faktur.
+            Klikni na klienta v seznamu — uvidíš jeho hotový mail (jméno, cena, tón) i komu jde, a můžeš ho u něj doladit. Společný text píšeš jednou v části „Zpráva". E-mail se bere automaticky z faktur. Odděleno od faktur.
           </p>
 
-          {/* 1 · Příjemci */}
+          {/* 1 · Příjemci – klikni na jméno → jeho hotový mail */}
           <div className="rounded-xl border border-slate-200 p-4 mb-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                1 · Příjemci <span className="text-slate-400 normal-case font-normal">— vybráno {msgRecipients().length}</span>
+                1 · Příjemci <span className="text-slate-400 normal-case font-normal">— vybráno {msgRecipients().length}. Klikni na jméno → jeho mail.</span>
               </span>
               <div className="flex flex-wrap gap-1.5 text-xs">
-                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim()).map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Všichni s e-mailem</button>
-                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim() && c.tone === "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen ty</button>
-                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => (c.email ?? "").trim() && c.tone !== "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen vy</button>
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => emailOf(c)).map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Všichni s e-mailem</button>
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => emailOf(c) && c.tone === "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen ty</button>
+                <button type="button" onClick={() => setMsgTo(new Set(clients.filter((c) => emailOf(c) && c.tone !== "ty").map((c) => c.id)))} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Jen vy</button>
                 <button type="button" onClick={() => setMsgTo(new Set())} className="rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50">Zrušit výběr</button>
               </div>
             </div>
-            <div className="max-h-72 overflow-auto rounded-lg border border-slate-100 divide-y divide-slate-100">
+            <div className="rounded-lg border border-slate-100 divide-y divide-slate-100">
               {clients.map((c) => {
-                const hasMail = !!(c.email ?? "").trim();
+                const mail = emailOf(c);
                 const sel = msgTo.has(c.id);
                 const tone = c.tone === "ty" ? "ty" : "vy";
+                const open = msgOpenId === c.id;
+                const edited = msgOverride[c.id] !== undefined;
+                const text = edited ? msgOverride[c.id] : msgFill(c);
                 return (
-                  <div key={c.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${hasMail ? "" : "opacity-50"}`}>
-                    <label className="flex items-center gap-2 min-w-[180px] flex-1 cursor-pointer">
-                      <input type="checkbox" checked={sel} disabled={!hasMail} onChange={() => setMsgTo((prev) => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />
-                      <span className="font-medium text-slate-700">{c.name}</span>
-                      <span className="text-xs text-slate-400">{hasMail ? c.email : "bez e-mailu"}</span>
-                    </label>
-                    <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
-                      <button type="button" onClick={() => setClientTone(c.id, "ty")} className={`px-2 py-0.5 font-semibold ${tone === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>ty</button>
-                      <button type="button" onClick={() => setClientTone(c.id, "vy")} className={`px-2 py-0.5 font-semibold ${tone === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>vy</button>
+                  <div key={c.id}>
+                    <div className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${mail ? "" : "opacity-60"} ${open ? "bg-sky-50" : ""}`}>
+                      <input type="checkbox" checked={sel} disabled={!mail} onChange={() => setMsgTo((prev) => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />
+                      <button type="button" onClick={() => setMsgOpenId(open ? null : c.id)} className="flex items-center gap-2 min-w-[180px] flex-1 text-left">
+                        <span className="font-medium text-slate-700">{c.name}</span>
+                        <span className="text-xs text-slate-400">{mail || "bez e-mailu"}</span>
+                      </button>
+                      <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
+                        <button type="button" onClick={() => setClientTone(c.id, "ty")} className={`px-2 py-0.5 font-semibold ${tone === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>ty</button>
+                        <button type="button" onClick={() => setClientTone(c.id, "vy")} className={`px-2 py-0.5 font-semibold ${tone === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>vy</button>
+                      </div>
+                      <div className="inline-flex items-center gap-1">
+                        <input type="number" inputMode="numeric" placeholder="cena" value={msgPrice[c.id] ?? ""} onChange={(e) => setMsgPrice((prev) => ({ ...prev, [c.id]: e.target.value }))} className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm" />
+                        <span className="text-xs text-slate-400">Kč/h</span>
+                      </div>
+                      <button type="button" onClick={() => setMsgOpenId(open ? null : c.id)} className="text-slate-400 hover:text-slate-600 px-1">{open ? "▲" : "▼"}</button>
                     </div>
-                    <div className="inline-flex items-center gap-1">
-                      <input type="number" inputMode="numeric" placeholder="cena" value={msgPrice[c.id] ?? ""} onChange={(e) => setMsgPrice((prev) => ({ ...prev, [c.id]: e.target.value }))} className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm" />
-                      <span className="text-xs text-slate-400">Kč/h</span>
-                    </div>
+                    {open && (
+                      <div className="bg-slate-50 px-3 py-3 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-2 mb-2 text-xs text-slate-500">
+                          <span>Komu: <span className="font-semibold text-slate-700">{mail || "— (chybí e-mail i ve fakturách)"}</span></span>
+                          <span className="rounded-full bg-white px-2 py-0.5 border border-slate-200">{tone} · {(msgPrice[c.id] ?? "").trim() || "—"} Kč</span>
+                          {msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim() && <span className="font-semibold text-amber-600">⚠ chybí cena</span>}
+                          <div className="ml-auto flex items-center gap-2">
+                            {edited && <button type="button" onClick={() => setMsgOverride((prev) => { const n = { ...prev }; delete n[c.id]; return n; })} className="font-semibold text-slate-500 hover:underline">vrátit k šabloně</button>}
+                            <button type="button" onClick={() => setMsgPreviewId(msgPreviewId === c.id ? null : c.id)} className="font-semibold text-sky-600 hover:underline">{msgPreviewId === c.id ? "skrýt náhled" : "náhled e-mailu"}</button>
+                          </div>
+                        </div>
+                        <textarea value={text} onChange={(e) => setMsgOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} rows={7} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+                        <div className="mt-2">
+                          <button type="button" disabled={msgBusy || !mail} onClick={() => sendMsgTo(c)} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"><Send className="h-3.5 w-3.5" />Poslat {c.name}</button>
+                        </div>
+                        {msgPreviewId === c.id && (
+                          <div className="mt-3 overflow-hidden rounded-lg border border-slate-200">
+                            <iframe title={`náhled-${c.id}`} srcDoc={msgEmailHtml(c)} className="w-full h-[460px] bg-white" />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2620,23 +2657,22 @@ export default function AdminPage() {
             <label className="block text-xs text-slate-500 mb-1">Předmět</label>
             <input value={msgSubject} onChange={(e) => setMsgSubject(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mb-3" />
 
-            <div className="text-xs text-slate-500 mb-1">Vlož značku (dosadí se u každého po svém — kliká se do aktivního pole):</div>
+            <div className="text-xs text-slate-500 mb-1">Vlož značku (dosadí se u každého po svém):</div>
             <div className="flex flex-wrap gap-1.5 mb-3">
               {MSG_VARS.map((v) => (
                 <button key={v.token} type="button" onClick={() => insertMsgVar(v.token)} className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100">{v.label}</button>
               ))}
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Text — tykání</label>
-                <textarea ref={taTyRef} value={msgBodyTy} onFocus={() => setMsgActive("ty")} onChange={(e) => setMsgBodyTy(e.target.value)} rows={9} className={`w-full rounded-lg border px-3 py-2 text-sm font-mono ${msgActive === "ty" ? "border-sky-400 ring-1 ring-sky-200" : "border-slate-300"}`} />
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-500">Verze textu:</span>
+              <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs">
+                <button type="button" onClick={() => setMsgActive("ty")} className={`px-3 py-1 font-semibold ${msgActive === "ty" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>Tykání</button>
+                <button type="button" onClick={() => setMsgActive("vy")} className={`px-3 py-1 font-semibold ${msgActive === "vy" ? "bg-sky-600 text-white" : "text-slate-500 hover:bg-slate-50"}`}>Vykání</button>
               </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Text — vykání</label>
-                <textarea ref={taVyRef} value={msgBodyVy} onFocus={() => setMsgActive("vy")} onChange={(e) => setMsgBodyVy(e.target.value)} rows={9} className={`w-full rounded-lg border px-3 py-2 text-sm font-mono ${msgActive === "vy" ? "border-sky-400 ring-1 ring-sky-200" : "border-slate-300"}`} />
-              </div>
+              <span className="text-xs text-slate-400">u každého klienta se vezme podle jeho tónu</span>
             </div>
+            <textarea ref={taRef} value={msgActive === "vy" ? msgBodyVy : msgBodyTy} onChange={(e) => (msgActive === "vy" ? setMsgBodyVy(e.target.value) : setMsgBodyTy(e.target.value))} rows={9} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono" />
 
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <div>
@@ -2662,49 +2698,6 @@ export default function AdminPage() {
                 <input value={msgHeaderTitle} onChange={(e) => setMsgHeaderTitle(e.target.value)} placeholder="Nadpis v hlavičce (prázdné = Mgr. Jan Schröffel)" className="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               )}
             </div>
-          </div>
-
-          {/* 3 · Náhledy u klientů */}
-          <div className="rounded-xl border border-slate-200 p-4 mb-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">
-              3 · Náhledy u klientů <span className="text-slate-400 normal-case font-normal">— uprav text před odesláním</span>
-            </div>
-            {msgRecipients().length === 0 ? (
-              <p className="text-sm text-slate-400">Nikdo vybraný. Vyber příjemce nahoře.</p>
-            ) : (
-              <div className="space-y-3">
-                {msgRecipients().map((c) => {
-                  const tone = c.tone === "ty" ? "ty" : "vy";
-                  const edited = msgOverride[c.id] !== undefined;
-                  const text = edited ? msgOverride[c.id] : msgFill(c);
-                  return (
-                    <div key={c.id} className="rounded-lg border border-slate-200 p-3">
-                      <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
-                        <span className="font-semibold text-slate-700">{c.name}</span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{tone} · {(msgPrice[c.id] ?? "").trim() || "—"} Kč</span>
-                        <span className="text-xs text-slate-400">{c.email}</span>
-                        {msgNeedsPrice(c) && !(msgPrice[c.id] ?? "").trim() && (
-                          <span className="text-xs font-semibold text-amber-600">⚠ chybí cena</span>
-                        )}
-                        <div className="ml-auto flex items-center gap-2">
-                          {edited && (
-                            <button type="button" onClick={() => setMsgOverride((prev) => { const n = { ...prev }; delete n[c.id]; return n; })} className="text-xs font-semibold text-slate-500 hover:underline">vrátit k šabloně</button>
-                          )}
-                          <button type="button" onClick={() => setMsgPreviewId(msgPreviewId === c.id ? null : c.id)} className="text-xs font-semibold text-sky-600 hover:underline">{msgPreviewId === c.id ? "skrýt náhled" : "náhled e-mailu"}</button>
-                          <button type="button" disabled={msgBusy} onClick={() => sendMsgTo(c)} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"><Send className="h-3.5 w-3.5" />Poslat</button>
-                        </div>
-                      </div>
-                      <textarea value={text} onChange={(e) => setMsgOverride((prev) => ({ ...prev, [c.id]: e.target.value }))} rows={6} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                      {msgPreviewId === c.id && (
-                        <div className="mt-3 overflow-hidden rounded-lg border border-slate-200">
-                          <iframe title={`náhled-${c.id}`} srcDoc={msgEmailHtml(c)} className="w-full h-[480px] bg-white" />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {/* Odeslat vše */}
