@@ -1660,8 +1660,8 @@ export default function AdminPage() {
     ${header}
     <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:24px 28px 6px">${bodyHtml}</td></tr>
     <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 28px 24px">
-      <div style="font-family:'Brush Script MT','Segoe Script','Bradley Hand',cursive;font-size:38px;color:#062A6B;line-height:1">Honza</div>
-      <div style="font-size:13px;color:#64748b;margin-top:4px">Jan Schröffel · POHYB DOMA · lektor pohybu</div>
+      <img src="https://pohybdoma.cz/podpis-honza.png" alt="Honza" width="150" height="63" style="display:block;width:150px;height:auto;margin:0 0 4px">
+      <div style="font-size:13px;color:#64748b">Jan Schröffel · POHYB DOMA · lektor pohybu</div>
     </td></tr>
     <tr><td bgcolor="#f8fafc" style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 28px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.7">
       <span style="color:#062A6B;font-weight:bold;font-size:13px">Honza — POHYB DOMA</span><br>
