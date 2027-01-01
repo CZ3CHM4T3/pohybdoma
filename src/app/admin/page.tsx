@@ -274,6 +274,9 @@ const IND_LEVELS = [
   { key: "ind_staly",  short: "Stálý",          label: "Individuální lekce – stálý klient",           hint: "1200 od 1/2027" },
   { key: "ind_kruhac", short: "Stálý + kruháč", label: "Individuální lekce – stálý klient + kruháč",  hint: "1000 od 1/2027" },
 ] as const;
+// Datumový zlom úrovní: nová cena platí OD tohoto dne, prosinec 2026 a dřív zůstává beze změny.
+const LEVEL_ROLLOVER = "2027-01-01";
+const LEVEL_PREV_END = "2026-12-31";
 type ReviewRow = {
   id: string;
   author_name: string;
@@ -1311,14 +1314,48 @@ export default function AdminPage() {
   function isIndividualKey(key: string | null | undefined) {
     return IND_LEVELS.some((l) => l.key === (key || "fitness"));
   }
-  // Přeřadí všechny individuální pravidelné lekce daného klienta do zvolené úrovně.
+  // Zařadí klienta do úrovně OD 1. 1. 2027 – datumovým zlomem, aby se minulé měsíce NEHNULY.
+  //  • lekce, která už začíná v lednu 2027+  → jen přeznačíme službu
+  //  • lekce přes přelom roku              → starou ukončíme k 31. 12. 2026 (prosinec zůstává
+  //                                           na původní ceně), novou založíme od 1. 1. 2027 v dané úrovni
   async function setClientLevel(clientName: string, levelKey: string) {
     setError(null);
-    const ids = recurring.filter((r) => r.client_name === clientName && isIndividualKey(r.service_key)).map((r) => r.id);
-    if (ids.length === 0) return;
-    const { error } = await supabase.from("recurring_lessons").update({ service_key: levelKey }).in("id", ids);
-    if (error) { setError("Přeřazení úrovně selhalo (spustil jsi cenik_individualy_2027.sql?): " + error.message); return; }
-    setRecurring((list) => list.map((r) => (ids.includes(r.id) ? { ...r, service_key: levelKey } : r)));
+    // Jen lekce, které pokrývají leden 2027+ (aktivní, neukončené dřív).
+    const rows = recurring.filter((r) =>
+      r.client_name === clientName && r.active && isIndividualKey(r.service_key) &&
+      (!r.until || r.until >= LEVEL_ROLLOVER)
+    );
+    if (rows.length === 0) return;
+    const toRetag: string[] = [];        // už lednové → jen změnit úroveň
+    const toSplit: RecurringRow[] = [];  // přes přelom → rozdělit
+    for (const r of rows) {
+      if ((r.service_key || "fitness") === levelKey) continue; // už je ve správné úrovni
+      if ((r.since || "") >= LEVEL_ROLLOVER) toRetag.push(r.id);
+      else toSplit.push(r);
+    }
+    if (toRetag.length) {
+      const { error } = await supabase.from("recurring_lessons").update({ service_key: levelKey }).in("id", toRetag);
+      if (error) { setError("Přeřazení úrovně selhalo: " + error.message); return; }
+    }
+    for (const r of toSplit) {
+      const { error: e1 } = await supabase.from("recurring_lessons").update({ until: LEVEL_PREV_END }).eq("id", r.id);
+      if (e1) { setError("Ukončení staré lekce selhalo: " + e1.message); return; }
+      const { error: e2 } = await supabase.from("recurring_lessons").insert({
+        client_name: r.client_name,
+        client_id: (r as { client_id?: string | null }).client_id ?? null,
+        weekday: r.weekday,
+        time: r.time,
+        price_kc: null,           // cena se řídí ceníkem úrovně (od 1. 1. 2027)
+        note: r.note ?? null,
+        service_key: levelKey,
+        since: LEVEL_ROLLOVER,
+        until: r.until ?? null,
+        active: true,
+      });
+      if (e2) { setError("Založení lednové lekce selhalo: " + e2.message); return; }
+    }
+    const { data } = await supabase.from("recurring_lessons").select("*").order("weekday").order("time");
+    if (data) setRecurring(data as RecurringRow[]);
   }
   // Předvyplnění úrovní podle doporučení (kruháč jmenovitě, zbytek stálý, Anička vynechaná).
   async function prefillLevels() {
@@ -6136,8 +6173,12 @@ export default function AdminPage() {
 
                 {/* Kdo je v které úrovni individuální lekce */}
                 {(() => {
+                  // Úroveň klienta = podle lekce platné OD 1. 1. 2027 (budoucí), ne podle ukončené prosincové.
                   const indNames = (key: string) => Array.from(new Set(
-                    recurring.filter((r) => (r.service_key || "fitness") === key && r.client_name?.trim()).map((r) => r.client_name)
+                    recurring.filter((r) =>
+                      r.active && (!r.until || r.until >= LEVEL_ROLLOVER) &&
+                      (r.service_key || "fitness") === key && r.client_name?.trim()
+                    ).map((r) => r.client_name)
                   )).sort((a, b) => a.localeCompare(b, "cs"));
                   return (
                     <div className="rounded-xl border border-brand-blue/20 bg-brand-light/40 p-4">
@@ -6145,7 +6186,7 @@ export default function AdminPage() {
                         <p className="text-xs font-bold uppercase tracking-wide text-brand-dark">Kdo je v které úrovni</p>
                         <button type="button" onClick={prefillLevels} className="rounded-md bg-brand-dark px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90">✨ Předvyplnit podle doporučení</button>
                       </div>
-                      <p className="mb-3 text-[11px] text-gray-500">Zařazení mění cenu u <strong>pravidelných</strong> individuálních lekcí daného klienta. Nový klient = výchozí (1500). Ceny naskočí samy od 1. 1. 2027. Aničku (zdarma) a jednorázové slevy řeš dole v „Individuální ceny".</p>
+                      <p className="mb-3 text-[11px] text-gray-500">Zařazení nastaví cenu <strong>pravidelných</strong> individuálních lekcí <strong>od 1. 1. 2027</strong> (stálý 1200 · kruháč 1000 · nový 1500). Prosinec 2026 a dřív <strong>zůstává beze změny</strong> – starší ceny se nepřepisují. Aničku (zdarma) a jednorázové slevy řeš dole v „Individuální ceny".</p>
                       <div className="grid gap-3 sm:grid-cols-3">
                         {IND_LEVELS.map((lvl) => {
                           const names = indNames(lvl.key);
